@@ -174,3 +174,39 @@ test('session verification fails closed when the database is unavailable', async
     assert.equal(error, databaseError);
   });
 });
+
+test('session tokens do not expire by time and are invalidated on password change', async (t) => {
+  const originalSecret = process.env.SESSION_SECRET;
+  process.env.SESSION_SECRET = 'password-version-test';
+  t.after(() => {
+    if (originalSecret === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = originalSecret;
+  });
+
+  let user = { id: 9, role: 'member', is_active: true, password_hash: 'hash-v1' };
+  t.after(mockModule(require.resolve('../src/models'), {
+    User: { findByPk: async () => user },
+    Role: { findByPk: async () => ({ permissions: [] }) },
+  }));
+
+  const token = createSessionToken(user, []);
+  const payload = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8'));
+  assert.equal(payload.exp, undefined);
+
+  const callRequireAdmin = async () => {
+    const req = { get: () => `Bearer ${token}` };
+    const res = makeResponse();
+    let passed = false;
+    await requireAdmin(req, res, (error) => { assert.ifError(error); passed = true; });
+    return { res, passed };
+  };
+
+  let result = await callRequireAdmin();
+  assert.equal(result.passed, true);
+
+  user = { ...user, password_hash: 'hash-v2' };
+  result = await callRequireAdmin();
+  assert.equal(result.passed, false);
+  assert.equal(result.res.statusCode, 401);
+  assert.equal(result.res.body.message, 'Session is no longer valid');
+});

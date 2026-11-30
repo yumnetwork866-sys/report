@@ -222,3 +222,20 @@ test('granular permissions support new roles, admins, and legacy sessions', () =
   assert.equal(hasPermission(legacyUsers, 'admin.users.view'), true);
   assert.equal(hasPermission(legacyUsers, 'admin.users.manage'), true);
 });
+
+test('sessions without exp remain valid and do not auto-logout', async () => {
+  const payload = Buffer.from(JSON.stringify({ role: 'member' })).toString('base64url');
+  const persistentSession = { token: `${payload}.persistent`, user: { id: 'u1', role: 'member' } };
+  const storage = createStorage({ [SESSION_STORAGE_KEY]: JSON.stringify(persistentSession) });
+
+  await withBrowser(storage, async () => {
+    let changeCount = 0;
+    const unsubscribe = subscribeSession(() => { changeCount += 1; });
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    assert.equal(getStoredSession()?.token, persistentSession.token);
+    assert.equal(changeCount, 0);
+    unsubscribe();
+  });
+});

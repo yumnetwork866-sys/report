@@ -1,8 +1,6 @@
 const crypto = require('crypto');
 const { expandLegacyPermissions, normalizePermissions, ALL_PERMISSIONS } = require('./permissions');
 
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
-
 const getSessionSecret = () => {
   if (!process.env.SESSION_SECRET) {
     throw new Error('SESSION_SECRET must be set in .env');
@@ -13,12 +11,21 @@ const getSessionSecret = () => {
 
 const sign = (value) => crypto.createHmac('sha256', getSessionSecret()).update(value).digest('base64url');
 
+const getPasswordVersion = (user) => {
+  const passwordMaterial = typeof user?.password_hash === 'string' ? user.password_hash : '';
+  return crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`pw:${passwordMaterial}`)
+    .digest('base64url')
+    .slice(0, 16);
+};
+
 const createSessionToken = (user, permissions = []) => {
   const payload = Buffer.from(JSON.stringify({
     sub: user.id,
     role: user.role,
     permissions: Array.isArray(permissions) ? permissions : [],
-    exp: Date.now() + SESSION_TTL_MS,
+    pwv: getPasswordVersion(user),
   })).toString('base64url');
   return `${payload}.${sign(payload)}`;
 };
@@ -33,7 +40,12 @@ const requireAdmin = async (req, res, next) => {
 
   try {
     const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (typeof session.role !== 'string' || !Number.isInteger(session.sub) || !Number.isFinite(session.exp) || session.exp < Date.now()) {
+    const hasExpiration = session.exp !== undefined && session.exp !== null;
+    if (
+      typeof session.role !== 'string'
+      || !Number.isInteger(session.sub)
+      || (hasExpiration && (!Number.isFinite(session.exp) || session.exp < Date.now()))
+    ) {
       return res.status(401).json({ message: 'Session is invalid or expired' });
     }
     req.session = session;
@@ -43,8 +55,11 @@ const requireAdmin = async (req, res, next) => {
 
   try {
     const { User, Role } = require('../models');
-    const user = await User.findByPk(req.session.sub, { attributes: ['id', 'role', 'is_active'] });
+    const user = await User.findByPk(req.session.sub, { attributes: ['id', 'role', 'is_active', 'password_hash'] });
     if (!user || user.is_active === false) {
+      return res.status(401).json({ message: 'Session is no longer valid' });
+    }
+    if (typeof req.session.pwv === 'string' && req.session.pwv !== getPasswordVersion(user)) {
       return res.status(401).json({ message: 'Session is no longer valid' });
     }
     const role = await Role.findByPk(user.role);

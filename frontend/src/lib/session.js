@@ -43,11 +43,12 @@ function decodeStoredSession(rawSession) {
 
 export function parseSessionSnapshot(rawSession) {
   const decoded = decodeStoredSession(rawSession);
+  const exp = decoded?.payload?.exp;
+  const hasExpiration = exp !== undefined && exp !== null;
   if (
     !decoded?.session?.token
     || typeof decoded.payload?.role !== 'string'
-    || !Number.isFinite(decoded.payload?.exp)
-    || decoded.payload.exp < Date.now()
+    || (hasExpiration && (!Number.isFinite(exp) || exp < Date.now()))
   ) {
     return null;
   }

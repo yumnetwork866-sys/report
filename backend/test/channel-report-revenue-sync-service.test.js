@@ -140,3 +140,41 @@ test('persisting a day replaces it atomically and records zero-result coverage',
   assert.equal(events[2][1].video_count, 0);
   assert.equal(events[2][2].transaction.id, 'tx');
 });
+
+test('persisting a day prefers attributed_gmv over direct gmv and falls back to gmv', async (t) => {
+  let createdRows = [];
+  const service = loadService(t, async () => ({ data: { videos: [] } }), {
+    ChannelReportVideoRevenueDaily: {
+      destroy: async () => {},
+      bulkCreate: async (rows) => { createdRows = rows; },
+    },
+    ChannelReportRevenueSyncDay: {
+      findAll: async () => [],
+      upsert: async () => {},
+    },
+    sequelize: {
+      transaction: async (callback) => callback({ id: 'tx' }),
+    },
+  });
+
+  const count = await service.__test.persistRevenueDay({ id: 9 }, '2026-11-27', [
+    {
+      id: 'indirect-only',
+      account_type: 'MARKETING_ACCOUNTS',
+      gmv: { amount: '0.00', currency: 'MYR' },
+      indirect_gmv: { amount: '160.00', currency: 'MYR' },
+      attributed_gmv: { amount: '160.00', currency: 'MYR' },
+    },
+    {
+      id: 'direct-fallback',
+      account_type: 'OFFICIAL_ACCOUNTS',
+      gmv: { amount: '120.00', currency: 'MYR' },
+    },
+  ]);
+
+  assert.equal(count, 2);
+  assert.equal(createdRows[0].revenue, 160);
+  assert.equal(createdRows[0].currency, 'MYR');
+  assert.equal(createdRows[1].revenue, 120);
+  assert.equal(createdRows[1].currency, 'MYR');
+});

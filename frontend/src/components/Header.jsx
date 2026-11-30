@@ -307,9 +307,9 @@ const Header = () => {
     try {
       setProfileSaving(true);
       setProfileError('');
-      const updatedUser = await updateUser(session.user.id, { password: passwordForm.password });
-      saveSessionUser(updatedUser);
+      await updateUser(session.user.id, { password: passwordForm.password });
       closeAccountDialog();
+      clearStoredSession();
     } catch (error) {
       setProfileError(error.message || t('header.profileUpdateError'));
     } finally {

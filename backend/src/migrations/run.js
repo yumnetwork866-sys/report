@@ -135,6 +135,7 @@ const migrations = [
   require('./125_add_advertiser_details_to_tiktok_ads_authorizations'),
   require('./126_add_currency_exchange_rates_scheduled_job'),
   require('./127_allow_multi_team_content_attributions'),
+  require('./128_backfill_channel_report_attributed_gmv'),
 ];
 
 const createMigrationRunner = ({

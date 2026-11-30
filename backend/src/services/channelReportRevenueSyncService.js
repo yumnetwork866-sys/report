@@ -38,7 +38,9 @@ const shiftDate = (date, days) => {
 
 const videoId = (video) => String(video?.id || video?.video_id || '').trim();
 const videoRevenue = (video) => {
-  const amount = Number(video?.gmv?.amount ?? video?.gmv);
+  const rawAmount = video?.attributed_gmv?.amount ?? video?.attributed_gmv ?? video?.gmv?.amount ?? video?.gmv;
+  if (rawAmount === null || rawAmount === undefined || rawAmount === '') return null;
+  const amount = Number(rawAmount);
   return Number.isFinite(amount) ? amount : null;
 };
 
@@ -120,7 +122,7 @@ const persistRevenueDay = async (shop, metricDate, videos) => {
       metric_date: metricDate,
       account_type: video.account_type,
       revenue,
-      currency: video?.gmv?.currency || video?.sales_currency || null,
+      currency: video?.attributed_gmv?.currency || video?.gmv?.currency || video?.sales_currency || null,
       raw_metrics: video,
       synced_at: syncedAt,
     }];
