@@ -43,7 +43,7 @@ const login = async (req, res) => {
         ? normalizePermissions(roleRecord.permissions)
         : DEFAULT_PERMISSIONS;
 
-    const safeUser = user.get({ plain: true });
+    const safeUser = { ...user.get({ plain: true }) };
     delete safeUser.password_hash;
     safeUser.permissions = permissions;
 

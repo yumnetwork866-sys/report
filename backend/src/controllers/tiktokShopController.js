@@ -3,7 +3,7 @@ const { endpoint } = require('./controllerAdapter');
 
 const actions = [
   'startShopOauth', 'handleShopOauthCallback', 'listShopConnections', 'listShops', 'updateShopAvatarChannel',
-  'getShopAnalytics', 'syncShopAnalytics', 'disconnectShopAuthorization', 'disconnectShop',
+  'getShopAnalytics', 'getShopLiveAnalytics', 'listLiveChannels', 'syncShopAnalytics', 'disconnectShopAuthorization', 'disconnectShop',
   'listShopVideoPerformance', 'listShopLivePerformance', 'getShopVideoThumbnail', 'listOpenCollaborations',
   'listCreatorInvitations', 'listAffiliateOrders', 'exportAffiliateOrders', 'listAffiliateOrderOverview',
   'showOpenCollaborationSettings', 'listAffiliateCreators', 'showAffiliateCreatorFulfillments',

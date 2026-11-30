@@ -17,8 +17,10 @@ export const canLoadShopAnalytics = ({
 );
 
 const useShopAnalyticsData = ({
+  canSync = true,
   currency,
   endDate,
+  fetchAnalytics = fetchTikTokShopAnalytics,
   invalidRange,
   managementOnly,
   missingAnalyticsScope,
@@ -50,13 +52,13 @@ const useShopAnalyticsData = ({
     setAnalyticsLoading(true);
     onError('');
     const loadShopRange = async (shopId) => {
-      const payload = await fetchTikTokShopAnalytics(shopId, {
+      const payload = await fetchAnalytics(shopId, {
         signal: controller.signal, startDate, endDate, currency,
       });
       let nextSnapshot = payload?.snapshots?.[0] || null;
       const syncedAt = Date.parse(nextSnapshot?.synced_at || '');
       const stale = !Number.isFinite(syncedAt) || Date.now() - syncedAt > 12 * 60 * 60 * 1000;
-      if (!nextSnapshot || !Array.isArray(nextSnapshot?.metrics?.comparison_intervals) || stale) {
+      if (canSync && (payload?.is_fallback || !nextSnapshot || !Array.isArray(nextSnapshot?.metrics?.comparison_intervals) || stale)) {
         const syncPayload = await syncTikTokShopAnalytics(shopId, {
           start_date: startDate, end_date: endDate, currency,
         }, controller.signal);
@@ -95,9 +97,10 @@ const useShopAnalyticsData = ({
           nextSnapshot = combineShopAnalyticsSnapshots(snapshots, currency);
           if (!nextSnapshot) {
             const firstError = results.find((result) => result.status === 'rejected');
-            throw firstError?.reason || new Error(t('shopAnalytics.noData'));
+            if (firstError || canSync) throw firstError?.reason || new Error(t('shopAnalytics.noData'));
+          } else {
+            nextSnapshot.shopSeries = shopSeries;
           }
-          nextSnapshot.shopSeries = shopSeries;
         } else {
           nextSnapshot = await loadShopRange(selectedShopId);
         }
@@ -113,7 +116,7 @@ const useShopAnalyticsData = ({
     };
     loadRange();
     return () => controller.abort();
-  }, [currency, endDate, invalidRange, managementOnly, missingAnalyticsScope, onError,
+  }, [canSync, currency, endDate, fetchAnalytics, invalidRange, managementOnly, missingAnalyticsScope, onError,
     selectedShopId, shops, startDate, t, tokenExpired, videoOnly]);
 
   const intervals = useMemo(

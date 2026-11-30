@@ -133,6 +133,9 @@ const defaultMigrationNames = [
   '124_create_live_session_performances',
   '125_add_advertiser_details_to_tiktok_ads_authorizations',
   '126_add_currency_exchange_rates_scheduled_job',
+  '127_allow_multi_team_content_attributions',
+  '128_backfill_channel_report_attributed_gmv',
+  '129_add_shop_live_permission',
 ];
 const migrationPaths = defaultMigrationNames
   .map((name) => require.resolve(`../src/migrations/${name}`));

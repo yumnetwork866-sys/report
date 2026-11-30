@@ -4,6 +4,93 @@ const { Op } = require('sequelize');
 
 const { mockModule } = require('./helpers/mockModule');
 
+test('the LIVE permission scopes analytics and order data to the LIVE page', async (t) => {
+  const captured = {};
+  t.after(mockModule(require.resolve('../src/repositories/tiktokShopRepository'), {
+    findChannels: async (options) => {
+      captured.channelQuery = options;
+      return [{ username: 'shop.internal', display_name: 'Internal channel' }];
+    },
+    findShopById: async () => ({ id: 9 }),
+    findShopAnalytics: async ({ where }) => {
+      captured.analyticsQuery = where;
+      if (typeof where.start_date === 'string') return [];
+      return [{
+        toJSON: () => ({ metrics: { intervals: [
+          { start_date: '2026-10-31', gmv: { amount: '90', currency: 'VND' } },
+          {
+            start_date: '2026-11-01',
+            gmv: { amount: '100', currency: 'VND' },
+            gmv_breakdowns: [{ type: 'VIDEO', amount: '70' }, { type: 'LIVE', amount: '30' }],
+            buyers: 10,
+          },
+          { start_date: '2026-11-02', gmv: { amount: '110', currency: 'VND' } },
+        ] } }),
+      }];
+    },
+    findShopWithAuthorization: async () => ({
+      id: 9, authorization_id: 11, authorization: { open_id: 'real-shop' },
+    }),
+    findAndCountAffiliateOrders: async (options, skuWhere, skuRequired) => {
+      captured.orderQuery = { options, skuWhere, skuRequired };
+      return { count: 0, rows: [] };
+    },
+  }));
+  const routePath = require.resolve('../src/routes/tiktokShopRoutes');
+  const controllerPath = require.resolve('../src/controllers/tiktokShopController');
+  const servicePath = require.resolve('../src/services/tiktokShop/tiktokShopEndpointService');
+  const { adminRouter } = require(routePath);
+  t.after(() => {
+    for (const modulePath of [routePath, controllerPath, servicePath]) delete require.cache[modulePath];
+  });
+
+  const request = (resource, permission, query = {}) => new Promise((resolve, reject) => {
+    const path = resource.startsWith('/') ? resource : `/shops/:shopId/${resource}`;
+    const { route } = adminRouter.stack.find((layer) => layer.route?.path === path);
+    const req = { method: 'GET', params: { shopId: '9' }, query, session: { role: 'member', permissions: [permission] } };
+    const res = {
+      statusCode: 200,
+      status(code) { this.statusCode = code; return this; },
+      setHeader() {},
+      json(body) { resolve({ status: this.statusCode, body }); },
+    };
+    route.dispatch(req, res, (error) => reject(error || new Error('Route did not respond')));
+  });
+
+  const livePermission = 'shop.live.view';
+  assert.equal((await request('/live-channels', 'channels.dashboard.view')).status, 403);
+  const channels = await request('/live-channels', livePermission);
+  assert.equal(channels.status, 200);
+  assert.deepEqual(channels.body, [{ username: 'shop.internal' }]);
+  assert.deepEqual(captured.channelQuery, { attributes: ['username'], where: { platform: 'tiktok' } });
+  assert.equal((await request('affiliate/orders', livePermission)).status, 403);
+  assert.equal((await request('analytics', livePermission)).status, 403);
+  assert.equal((await request('live-orders', 'shop.analytics.view')).status, 403);
+
+  const orders = await request('live-orders', livePermission, {
+    source: 'api', content_type: 'VIDEO', page_size: '25', page_token: '5',
+  });
+  assert.equal(orders.status, 200, orders.body.message);
+  assert.equal(captured.orderQuery.options.limit, 25);
+  assert.equal(captured.orderQuery.options.offset, 5);
+  assert.equal(captured.orderQuery.skuRequired, true);
+  assert.deepEqual(captured.orderQuery.skuWhere[Op.and][0].content_type[Op.in],
+    ['LIVE', 'PRE_LIVE', 'LIVESTREAM', 'LIVE_STREAM']);
+
+  const live = await request('live-analytics', livePermission, { start_date: '2026-11-01', end_date: '2026-11-02' });
+  assert.equal(live.status, 200);
+  assert.equal(live.body.is_fallback, true);
+  assert.equal(captured.analyticsQuery.start_date[Op.lte], '2026-11-01');
+  assert.equal(captured.analyticsQuery.end_date[Op.gte], '2026-11-02');
+  const { intervals, comparison_intervals: comparison } = live.body.snapshots[0].metrics;
+  assert.deepEqual(intervals.map(({ start_date }) => start_date), ['2026-11-01']);
+  assert.deepEqual(comparison.map(({ start_date }) => start_date), ['2026-10-31']);
+  const [interval] = intervals;
+  assert.deepEqual(interval.gmv, { amount: '100', currency: 'VND' });
+  assert.deepEqual(interval.gmv_breakdowns.map(({ type }) => type), ['LIVE']);
+  assert.equal(interval.buyers, undefined);
+});
+
 test('numeric video ID search matches SKU content IDs for order lists and overview', async (t) => {
   const repositoryPath = require.resolve('../src/repositories/tiktokShopRepository');
   const servicePath = require.resolve('../src/services/tiktokShop/tiktokShopEndpointService');

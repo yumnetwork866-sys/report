@@ -205,9 +205,12 @@ const Header = () => {
   };
   const canAccessTopNavItem = (item) => hasPermission(session, item.permission)
     || (item.alternatePermission && hasPermission(session, item.alternatePermission));
-  const topNavTarget = (item) => hasPermission(session, item.permission)
-    ? item.to
-    : item.fallbackTo || item.to;
+  const topNavTarget = (item) => {
+    if (item.to === '/shop/analytics'
+      && !hasPermission(session, 'shop.analytics.view')
+      && hasPermission(session, 'shop.live.view')) return '/shop/live';
+    return hasPermission(session, item.permission) ? item.to : item.fallbackTo || item.to;
+  };
   const isTopNavActive = (to) => {
     if (to === '/manage/users') {
       return location.pathname.startsWith('/manage/users')

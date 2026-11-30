@@ -2,6 +2,7 @@ export const PERMISSION_GROUPS = [
   {
     key: 'shop', labelKey: 'rolePermissions.shop', items: [
       { key: 'analytics', labelKey: 'rolePermissions.analytics', permissions: [{ key: 'shop.analytics.view', labelKey: 'rolePermissions.view' }] },
+      { key: 'live', labelKey: 'rolePermissions.live', permissions: [{ key: 'shop.live.view', labelKey: 'rolePermissions.view' }] },
       { key: 'videos', labelKey: 'rolePermissions.videos', permissions: [
         { key: 'shop.videos.library.view', labelKey: 'rolePermissions.videoLibrary' },
         { key: 'shop.videos.performance.view', labelKey: 'rolePermissions.videoPerformance' },

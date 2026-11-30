@@ -315,6 +315,8 @@ const sellerAffiliateFixture = (namespace, shop, query = {}) => {
   const periodOrders = orders.filter((order) => (
     (!Number.isFinite(startTime) || order.create_time >= startTime)
     && (!Number.isFinite(endTime) || order.create_time < endTime)
+    && (namespace !== 'orders' || query.content_type !== 'LIVE'
+      || order.skus.some((sku) => sku.content_type === 'LIVE'))
   ));
   if (namespace === 'order-overview') {
     const matchingOrders = periodOrders;

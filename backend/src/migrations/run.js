@@ -136,6 +136,7 @@ const migrations = [
   require('./126_add_currency_exchange_rates_scheduled_job'),
   require('./127_allow_multi_team_content_attributions'),
   require('./128_backfill_channel_report_attributed_gmv'),
+  require('./129_add_shop_live_permission'),
 ];
 
 const createMigrationRunner = ({

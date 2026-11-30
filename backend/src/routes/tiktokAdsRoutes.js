@@ -91,10 +91,16 @@ router.post('/authorizations/:id/sync', requireAdmin, requirePermission('admin.s
 });
 
 // 4. Get Ads cost for live sessions (instant DB lookup, optional sync)
+const wantsLiveSessionSync = (req) => req.query.sync === 'true' || req.body?.sync === true;
+const requireLiveSessionSyncPermission = (req, res, next) => {
+  if (!wantsLiveSessionSync(req)) return next();
+  return requirePermission('shop.analytics.view')(req, res, next);
+};
+
 const handleLiveSessions = async (req, res) => {
   try {
     const shopId = req.body?.shop_id || req.query.shop_id || null;
-    const sync = req.query.sync === 'true' || req.body?.sync === true;
+    const sync = wantsLiveSessionSync(req);
     let sessionIds = req.body?.session_ids || req.query.session_ids;
     if (sessionIds && !Array.isArray(sessionIds)) {
       sessionIds = [sessionIds];
@@ -110,8 +116,10 @@ const handleLiveSessions = async (req, res) => {
   }
 };
 
-router.get('/live-sessions', requireAdmin, requirePermission('shop.analytics.view'), handleLiveSessions);
-router.post('/live-sessions', requireAdmin, requirePermission('shop.analytics.view'), handleLiveSessions);
+router.route('/live-sessions')
+  .all(requireAdmin, requirePermission('shop.live.view'), requireLiveSessionSyncPermission)
+  .get(handleLiveSessions)
+  .post(handleLiveSessions);
 
 // 5. Manual trigger to sync live session ads
 router.post('/sync', requireAdmin, requirePermission('shop.analytics.view'), async (req, res) => {

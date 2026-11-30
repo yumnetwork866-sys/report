@@ -70,6 +70,10 @@ export function fetchUsers(signal) {
   return apiRequest('/users', { signal });
 }
 
+export function fetchLiveChannels(signal) {
+  return apiRequest('/tiktok-shop/live-channels', { signal });
+}
+
 export function fetchLiveHosts(shopId, signal) {
   const params = new URLSearchParams();
   if (shopId && shopId !== 'all') params.set('shop_id', shopId);
@@ -512,14 +516,18 @@ export function fetchExchangeRates(signal) {
   return apiRequest('/exchange-rates', { signal }).catch(() => apiRequest('/tiktok-shop/exchange-rates', { signal }));
 }
 
-export function fetchTikTokShopAnalytics(shopId, { signal, startDate, endDate, currency } = {}) {
+function fetchShopAnalyticsResource(shopId, resource, { signal, startDate, endDate, currency } = {}) {
   const params = new URLSearchParams();
   if (startDate) params.set('start_date', startDate);
   if (endDate) params.set('end_date', endDate);
   if (currency) params.set('currency', currency);
   const query = params.toString();
-  return apiRequest(`/tiktok-shop/shops/${encodeURIComponent(shopId)}/analytics${query ? `?${query}` : ''}`, { signal });
+  return apiRequest(`/tiktok-shop/shops/${encodeURIComponent(shopId)}/${resource}${query ? `?${query}` : ''}`, { signal });
 }
+
+export const fetchTikTokShopAnalytics = (shopId, filters) => fetchShopAnalyticsResource(shopId, 'analytics', filters);
+export const fetchTikTokShopLiveAnalytics = (shopId, filters) => fetchShopAnalyticsResource(shopId, 'live-analytics', filters);
+export const fetchTikTokShopLivePerformance = (shopId, filters) => fetchShopAnalyticsResource(shopId, 'live-performance', filters);
 
 export function syncTikTokShopAnalytics(shopId, payload, signal) {
   return apiRequest(`/tiktok-shop/shops/${encodeURIComponent(shopId)}/analytics/sync`, { method: 'POST', body: payload, signal });
@@ -538,15 +546,6 @@ export function fetchTikTokShopVideoAnalytics(shopId, filters = {}) {
   return apiRequest(`/tiktok-shop/shops/${encodeURIComponent(shopId)}/video-analytics?${params.toString()}`, {
     signal: filters.signal,
   });
-}
-
-export function fetchTikTokShopLivePerformance(shopId, { signal, startDate, endDate, currency } = {}) {
-  const params = new URLSearchParams();
-  if (startDate) params.set('start_date', startDate);
-  if (endDate) params.set('end_date', endDate);
-  if (currency) params.set('currency', currency);
-  const query = params.toString();
-  return apiRequest(`/tiktok-shop/shops/${encodeURIComponent(shopId)}/live-performance${query ? `?${query}` : ''}`, { signal });
 }
 
 export function syncTikTokShopVideoPerformance(shopId, payload = {}, signal) {
@@ -710,6 +709,10 @@ export async function exportTikTokSellerAffiliateOrders(shopId, filters = {}, fa
 export const fetchTikTokSellerOpenCollaborations = (shopId, filters) => fetchTikTokSellerAffiliate(shopId, 'open-collaborations', filters);
 export const fetchTikTokSellerCreatorInvitations = (shopId) => fetchTikTokSellerAffiliate(shopId, 'creator-invitations');
 export const fetchTikTokSellerAffiliateOrders = (shopId, filters) => fetchTikTokSellerAffiliate(shopId, 'orders', filters);
+export function fetchTikTokShopLiveOrders(shopId, filters = {}) {
+  const query = buildTikTokSellerAffiliateParams(filters).toString();
+  return apiRequest(`/tiktok-shop/shops/${encodeURIComponent(shopId)}/live-orders${query ? `?${query}` : ''}`, { signal: filters.signal });
+}
 export const fetchTikTokSellerAffiliateOrderOverview = (shopId, filters) => fetchTikTokSellerAffiliate(shopId, 'order-overview', filters);
 export const fetchTikTokSellerAffiliateCreators = (shopId, filters) => fetchTikTokSellerAffiliate(shopId, 'creators', filters);
 export function fetchTikTokSellerSampleApplicationFulfillments(shopId, applicationId, signal) {

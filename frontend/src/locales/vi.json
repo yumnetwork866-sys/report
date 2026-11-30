@@ -202,7 +202,7 @@
   },
   "rolePermissions": {
     "shop": "TikTok Shop", "channels": "TikTok Channel", "administration": "Quản trị hệ thống",
-    "analytics": "Shop Analytics", "videos": "Video", "affiliate": "Tiếp thị liên kết", "orders": "Đơn hàng", "bookings": "Booking",
+    "analytics": "Shop Analytics", "live": "LIVE", "videos": "Video", "affiliate": "Tiếp thị liên kết", "orders": "Đơn hàng", "bookings": "Booking",
     "dashboard": "Tổng quan", "reports": "Báo cáo", "manageChannels": "Quản lý kênh", "manageShops": "Quản lý Shop",
     "users": "Người dùng", "roles": "Vai trò", "teams": "Team", "schedules": "Lịch chạy", "queues": "Hàng đợi", "apps": "Quản lý App",
     "view": "Xem", "manage": "Quản lý", "videoLibrary": "Thư viện video", "videoPerformance": "Hiệu suất video",

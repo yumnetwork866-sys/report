@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { protectedRouteCards, redirectRoutes, sidebarSections } from '../src/routes/navigation.js';
+import { protectedRouteCards, redirectRoutes, sidebarSections, topNavItems } from '../src/routes/navigation.js';
+import { PERMISSION_GROUPS } from '../src/lib/permissions.js';
+import { hasPermission } from '../src/lib/session.js';
 
 test('video library and performance share one sidebar page with a legacy redirect', () => {
   const shopItems = sidebarSections
@@ -35,16 +37,25 @@ test('shop and channel pages use consistent route namespaces', () => {
 });
 
 test('live page is present in sidebar while preserving route and legacy redirect', () => {
-  const shopItems = sidebarSections
+  const shopSection = sidebarSections
     .flatMap((section) => section.items || [])
-    .find((item) => item.id === 'tiktok-shop')?.children || [];
-  const liveLink = shopItems.find((item) => item.to === '/shop/live');
+    .find((item) => item.id === 'tiktok-shop');
+  const liveLink = shopSection.children.find((item) => item.to === '/shop/live');
+  const liveRoute = protectedRouteCards.find((route) => route.path === '/shop/live');
+  const liveRolePermission = PERMISSION_GROUPS.find(({ key }) => key === 'shop').items.find(({ key }) => key === 'live');
+  const liveOnly = { user: { role: 'member', permissions: ['shop.live.view'] } };
+  const analyticsOnly = { user: { role: 'member', permissions: ['shop.analytics.view'] } };
   assert.deepEqual(liveLink, {
     to: '/shop/live',
     labelKey: 'navigation.live',
-    permission: 'shop.analytics.view',
+    permission: 'shop.live.view',
   });
-  assert.equal(protectedRouteCards.some((route) => route.path === '/shop/live'), true);
+  assert.deepEqual(liveRolePermission.permissions.map(({ key }) => key), ['shop.live.view']);
+  assert.equal(hasPermission(liveOnly, topNavItems[0].permission), true);
+  assert.equal(hasPermission(liveOnly, shopSection.permission), true);
+  assert.equal(hasPermission(liveOnly, liveRoute.permission), true);
+  assert.equal(hasPermission(analyticsOnly, liveRoute.permission), false);
+  assert.equal(hasPermission(liveOnly, 'shop.analytics.view'), false);
   assert.deepEqual(
     redirectRoutes.find((route) => route.path === '/live'),
     { path: '/live', to: '/shop/live' },

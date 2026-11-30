@@ -32,7 +32,7 @@ const {
   getShopVideoPerformance,
   getOrderTracking: getOrderTrackingApi,
 } = require('../tiktokShopService');
-const { loadShopAnalyticsPerformance } = require('../tiktokShopAnalyticsSyncService');
+const { loadShopAnalyticsPerformance, previousAnalyticsRange } = require('../tiktokShopAnalyticsSyncService');
 const { addMarketplaceLocalCurrency, getMyrExchangeRates, FALLBACK_EXCHANGE_RATES } = require('../exchangeRateService');
 const { marketplaceSearchQueueService } = require('../tiktokMarketplaceSearchQueueService');
 const {
@@ -817,6 +817,18 @@ const listShops = async (_req, res) => {
   } catch (error) { res.status(500).json({ message: error.message }); }
 };
 
+const listLiveChannels = async (_req, res) => {
+  try {
+    const channels = await tiktokShopRepository.findChannels({
+      attributes: ['username'],
+      where: { platform: 'tiktok' },
+    });
+    res.json(channels.map(({ username }) => ({ username })));
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 const updateShopAvatarChannel = async (req, res) => {
   try {
     const shopId = idValue(req.params.shopId);
@@ -844,7 +856,26 @@ const updateShopAvatarChannel = async (req, res) => {
   } catch (error) { res.status(500).json({ message: error.message }); }
 };
 
-const getShopAnalytics = async (req, res) => {
+const liveAnalyticsIntervals = (intervals) => (Array.isArray(intervals) ? intervals : []).map((row) => ({
+  start_date: row.start_date,
+  end_date: row.end_date,
+  gmv: row.gmv && typeof row.gmv === 'object'
+    ? { amount: row.gmv.amount, currency: row.gmv.currency }
+    : row.gmv,
+  orders: row.orders,
+  units_sold: row.units_sold,
+  gmv_breakdowns: (Array.isArray(row.gmv_breakdowns) && row.gmv_breakdowns.length
+    ? row.gmv_breakdowns
+    : Array.isArray(row.gmv?.breakdowns) ? row.gmv.breakdowns : [])
+    .filter((item) => item?.type === 'LIVE' || item?.content_type === 'LIVE')
+    .map((item) => ({
+      type: 'LIVE',
+      amount: item.amount ?? item.gmv?.amount ?? item.sales?.gmv?.amount,
+      currency: item.currency ?? item.gmv?.currency ?? item.sales?.gmv?.currency,
+    })),
+}));
+
+const getShopAnalyticsWithMetrics = (selectMetrics, { allowCoveringSnapshot = false } = {}) => async (req, res) => {
   try {
     const shopId = idValue(req.params.shopId);
     if (!shopId) return res.status(400).json({ message: 'A valid TikTok Shop id is required.' });
@@ -856,18 +887,46 @@ const getShopAnalytics = async (req, res) => {
     if (startDate) where.start_date = startDate;
     if (endDate) where.end_date = endDate;
     if (['LOCAL', 'USD'].includes(req.query.currency)) where.currency = req.query.currency;
-    const snapshots = await tiktokShopRepository.findShopAnalytics({ where, order: [['synced_at', 'DESC']], limit: 30 });
+    const order = [['synced_at', 'DESC']];
+    let snapshots = await tiktokShopRepository.findShopAnalytics({ where, order, limit: 30 });
+    let fallbackRange = null;
+    if (allowCoveringSnapshot && !snapshots.length && startDate && endDate) {
+      snapshots = await tiktokShopRepository.findShopAnalytics({
+        where: { ...where, start_date: { [Op.lte]: startDate }, end_date: { [Op.gte]: endDate } },
+        order,
+        limit: 1,
+      });
+      if (snapshots.length) fallbackRange = { startDate, endDate };
+    }
     res.json({
       shop,
-      is_fallback: false,
+      is_fallback: Boolean(fallbackRange),
       requested_range: { start_date: startDate, end_date: endDate },
       snapshots: snapshots.map((snapshot) => {
         const value = snapshot.toJSON();
-        return { ...value, metrics: normalizeShopPerformance(value.metrics) };
+        return { ...value, metrics: selectMetrics(normalizeShopPerformance(value.metrics), fallbackRange) };
       }),
     });
   } catch (error) { res.status(500).json({ message: error.message }); }
 };
+
+const getShopAnalytics = getShopAnalyticsWithMetrics((metrics) => metrics);
+const getShopLiveAnalytics = getShopAnalyticsWithMetrics((metrics, fallbackRange) => {
+  const intervals = liveAnalyticsIntervals(metrics?.intervals);
+  const comparisonIntervals = liveAnalyticsIntervals(metrics?.comparison_intervals);
+  if (!fallbackRange) return { intervals, comparison_intervals: comparisonIntervals };
+
+  const { startDate, endDate } = fallbackRange;
+  const previous = previousAnalyticsRange(startDate, endDate);
+  const within = (rows, start, end) => rows.filter((row) => {
+    const date = dateValue(row.start_date);
+    return date && date >= start && date < end;
+  });
+  return {
+    intervals: within(intervals, startDate, endDate),
+    comparison_intervals: within([...comparisonIntervals, ...intervals], previous.startDate, previous.endDate),
+  };
+}, { allowCoveringSnapshot: true });
 
 const syncShopAnalytics = async (req, res) => {
   let shop = null;
@@ -2726,7 +2785,7 @@ const getExchangeRates = async (_req, res) => {
 
 const service = {
   startShopOauth, handleShopOauthCallback, listShopConnections, listShops, updateShopAvatarChannel,
-  getShopAnalytics, syncShopAnalytics, disconnectShopAuthorization, disconnectShop,
+  getShopAnalytics, getShopLiveAnalytics, listLiveChannels, syncShopAnalytics, disconnectShopAuthorization, disconnectShop,
   listShopVideoPerformance, listShopLivePerformance, getShopVideoThumbnail,
   listOpenCollaborations, listCreatorInvitations, listAffiliateOrders, exportAffiliateOrders, listAffiliateOrderOverview, showOpenCollaborationSettings,
   listAffiliateCreators, showAffiliateCreatorFulfillments, getOrderTracking, listMarketplaceCreators, showMarketplaceCreator,

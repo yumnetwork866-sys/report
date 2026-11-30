@@ -275,7 +275,7 @@ const DrawerMoney = ({ value, formatMoneyValues }) => value
   ? formatMoneyValues([value])
   : '—';
 
-export const OrderDetailDrawer = ({ order, shopId, onClose, formatTime, formatMoneyValues, t }) => {
+export const OrderDetailDrawer = ({ order, shopId, onClose, formatTime, formatMoneyValues, t, canFetchTracking = true }) => {
   const [activeTab, setActiveTab] = useState('order_products');
   const [copied, setCopied] = useState(false);
   const [copiedTracking, setCopiedTracking] = useState(false);
@@ -299,7 +299,7 @@ export const OrderDetailDrawer = ({ order, shopId, onClose, formatTime, formatMo
   }, [onClose, order]);
 
   useEffect(() => {
-    if (!orderId || !currentShopId) {
+    if (!canFetchTracking || !orderId || !currentShopId) {
       setTrackingNodes(null);
       setLoadingTracking(false);
       setTrackingError(null);
@@ -336,7 +336,7 @@ export const OrderDetailDrawer = ({ order, shopId, onClose, formatTime, formatMo
     return () => {
       active = false;
     };
-  }, [currentShopId, orderId, t]);
+  }, [canFetchTracking, currentShopId, orderId, t]);
 
   if (!order) return null;
 

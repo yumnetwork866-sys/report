@@ -45,10 +45,12 @@ import {
 import { formatDateOnly } from '../lib/date';
 import {
   exportLiveHostLeaderboardExcel,
+  fetchLiveChannels,
   fetchLiveHostUsers,
   fetchLiveHosts,
   fetchLiveSessionAds,
-  fetchTikTokSellerAffiliateOrders,
+  fetchTikTokShopLiveAnalytics,
+  fetchTikTokShopLiveOrders,
   fetchTikTokShopLivePerformance,
 } from '../lib/api';
 import { useSession } from '../lib/useSession';
@@ -212,6 +214,7 @@ const LiveAnalytics = () => {
   // Shop inventory
   const inventory = useShopInventory({
     allowAll: true,
+    loadChannels: fetchLiveChannels,
     onError: setError,
     t,
   });
@@ -262,8 +265,10 @@ const LiveAnalytics = () => {
 
   // Analytics Snapshot Data
   const analytics = useShopAnalyticsData({
+    canSync: canEditHost,
     currency,
     endDate,
+    fetchAnalytics: fetchTikTokShopLiveAnalytics,
     invalidRange,
     managementOnly: false,
     missingAnalyticsScope,
@@ -498,9 +503,7 @@ const LiveAnalytics = () => {
           const collected = [];
           let pageToken;
           for (let page = 0; page < 25; page += 1) {
-            const res = await fetchTikTokSellerAffiliateOrders(shopId, {
-              source: 'db',
-              contentType: 'LIVE',
+            const res = await fetchTikTokShopLiveOrders(shopId, {
               pageSize: 100,
               ...(pageToken ? { pageToken } : {}),
               ...(Number.isFinite(startTime) ? { startTime } : {}),
@@ -3201,6 +3204,7 @@ const LiveAnalytics = () => {
       {/* TikTok Shop Order Detail Drawer */}
       {selectedOrder ? (
         <OrderDetailDrawer
+          canFetchTracking={hasPermission(appSession, 'shop.orders.view')}
           order={selectedOrder}
           shopId={selectedOrder.shop_id || selectedOrder.shopId || (selectedShopId !== 'all' ? selectedShopId : null)}
           onClose={() => setSelectedOrder(null)}

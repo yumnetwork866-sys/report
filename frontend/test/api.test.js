@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   downloadBookingOrdersExcel,
+  fetchLiveChannels,
   fetchTikTokSellerCreatorInvitations, fetchActiveTikTokApps, fetchBookingById, fetchBookingProductPerformance, fetchBookingTargetKocDetail, fetchBookings, fetchChannelReport, fetchChannelReportMemberDetail, fetchDashboardVideos, fetchTikTokSellerAffiliateOrderOverview, fetchTikTokSellerAffiliateOrders, fetchTikTokSellerMarketplaceCreator, fetchTikTokSellerMarketplaceCreators, fetchTikTokShopAnalytics, fetchTikTokShopVideoAnalytics, fetchTikTokShopVideoPerformance, fetchTikTokShopVideoThumbnail, fetchUsers, startTikTokPartnerOauth, startTikTokShopOauth, syncChannelVideos, syncTikTokShopAnalytics, syncTikTokShopVideoPerformance,
   deleteUser, fetchTikTokApps, createTikTokApp, updateTikTokApp, deleteTikTokApp, toggleTikTokAppStatus, fetchTikTokAppSecret,
 } from '../src/lib/api.js';
@@ -51,6 +52,18 @@ function errorResponse(status, message) {
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+test('LIVE loads TikTok channel names through the LIVE endpoint', async () => {
+  await withBrowser(async () => {
+    const controller = new AbortController();
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, '/api/tiktok-shop/live-channels');
+      assert.equal(options.signal, controller.signal);
+      return Response.json([{ username: 'shop.internal' }]);
+    };
+    assert.deepEqual(await fetchLiveChannels(controller.signal), [{ username: 'shop.internal' }]);
+  });
+});
 
 test('booking hashtag mode is forwarded to both report and Excel export', async () => {
   await withBrowser(async () => {

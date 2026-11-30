@@ -1,7 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { DataTypes, Sequelize } = require('sequelize');
 
 const { mockModule } = require('./helpers/mockModule');
+const { requireAdmin } = require('../src/lib/session');
 
 const modelsPath = require.resolve('../src/models');
 const passwordPath = require.resolve('../src/lib/password');
@@ -18,6 +20,7 @@ const makeResponse = () => ({
     this.body = payload;
     return this;
   },
+  set() {},
 });
 
 test('auth route wires POST /login to the login controller', (t) => {
@@ -41,7 +44,7 @@ test('auth route wires POST /login to the login controller', (t) => {
   });
 });
 
-test('POST /login controller returns a token for a created user', async (t) => {
+test('POST /login issues a token accepted by the session middleware for a user with a password', async (t) => {
   const originalSessionSecret = process.env.SESSION_SECRET;
   const originalAdminPassword = process.env.ADMIN_PASSWORD;
   delete process.env.ADMIN_PASSWORD;
@@ -50,29 +53,31 @@ test('POST /login controller returns a token for a created user', async (t) => {
   const restorePassword = mockModule(passwordPath, {
     verifyPassword: async (password, passwordHash) => password === 'leader-secret' && passwordHash === 'hashed-password',
   });
+  const sequelize = new Sequelize('postgres://local:local@localhost/local', { logging: false });
+  t.after(() => sequelize.close());
+  const User = sequelize.define('User', {
+    name: DataTypes.STRING,
+    email: DataTypes.STRING,
+    role: DataTypes.STRING,
+    password_hash: DataTypes.STRING,
+  });
+  const storedUser = {
+    id: 1,
+    name: 'Mai Leader',
+    email: 'leader@example.com',
+    role: 'leader',
+    password_hash: 'hashed-password',
+  };
   const restoreModels = mockModule(modelsPath, {
     User: {
       unscoped() {
         return {
-          findOne: async () => ({
-            id: 1,
-            name: 'Mai Leader',
-            email: 'leader@example.com',
-            role: 'leader',
-            password_hash: 'hashed-password',
-            get() {
-              return {
-                id: 1,
-                name: 'Mai Leader',
-                email: 'leader@example.com',
-                role: 'leader',
-                password_hash: 'hashed-password',
-              };
-            },
-          }),
+          findOne: async () => User.build(storedUser),
         };
       },
+      findByPk: async () => User.build(storedUser),
     },
+    Role: { findByPk: async () => ({ permissions: [] }) },
   });
 
   t.after(() => {
@@ -109,6 +114,17 @@ test('POST /login controller returns a token for a created user', async (t) => {
   assert.equal(res.body.user.email, 'leader@example.com');
   assert.equal(res.body.user.role, 'leader');
   assert.equal(res.body.user.password_hash, undefined);
+
+  const sessionResponse = makeResponse();
+  const sessionRequest = { get: () => `Bearer ${res.body.token}` };
+  let authenticated = false;
+  await requireAdmin(sessionRequest, sessionResponse, (error) => {
+    assert.ifError(error);
+    authenticated = true;
+  });
+  assert.equal(sessionResponse.statusCode, 200, sessionResponse.body?.message);
+  assert.equal(authenticated, true);
+  assert.equal(sessionRequest.session.role, 'leader');
 });
 
 test('POST /login controller still supports bootstrap admin password', async (t) => {

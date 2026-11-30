@@ -3,6 +3,7 @@ const PERMISSION_GROUPS = [
     key: 'shop',
     permissions: [
       'shop.analytics.view',
+      'shop.live.view',
       'shop.videos.library.view',
       'shop.videos.performance.view',
       'shop.affiliate.open.view',
