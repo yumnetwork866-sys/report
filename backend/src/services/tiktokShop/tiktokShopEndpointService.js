@@ -48,7 +48,7 @@ const {
   startVideoPerformanceApiSync,
 } = require('../tiktokVideoPerformanceService');
 const { getShopCapabilitiesStatus, getShopScopeAudit } = require('../tiktokShopAuthResolver');
-const { buildLiveSessions, loadShopLivePerformance } = require('../livePerformanceService');
+const { buildLiveSessions, loadShopLivePerformance, loadStoredShopLivePerformance } = require('../livePerformanceService');
 const { createTtlPromiseCache } = require('../../lib/ttlPromiseCache');
 const { isDemoAuthorization, sellerAffiliateFixture } = require('../../lib/tiktokDemoFixtures');
 const {
@@ -368,9 +368,13 @@ const authorizationForScope = (shop, scope) => [shop?.orderAuthorization, shop?.
     return scopes.includes(scope);
   }) || null;
 
-const attachOrderFinance = async (shop, orders = [], { concurrency = 4 } = {}) => {
+const attachOrderFinance = async (shop, orders = [], { concurrency = 4, refresh = true } = {}) => {
   const authorization = authorizationForScope(shop, SELLER_FINANCE_SCOPE);
   if (!authorization) return orders.map((order) => ({ ...order, finance_status: 'UNAUTHORIZED' }));
+  if (!refresh) return orders.map((order) => ({
+    ...order,
+    finance_status: order.finance ? 'AVAILABLE' : 'PENDING',
+  }));
   const results = new Array(orders.length);
   let nextIndex = 0;
   const workers = Array.from({ length: Math.min(concurrency, orders.length) }, async () => {
@@ -1065,8 +1069,10 @@ const listShopLivePerformance = async (req, res) => {
       return res.status(400).json({ message: 'A valid start_date and exclusive end_date are required.' });
     }
     const currency = req.query.currency === 'USD' ? 'USD' : 'LOCAL';
+    const options = { shop, startDate, endDate, currency };
+    const isDemoShop = isDemoAuthorization(shop.authorization);
     const load = async () => {
-      if (isDemoAuthorization(shop.authorization)) {
+      if (isDemoShop) {
         const payload = sellerAffiliateFixture('shop-live-performance', shop, {
           ...req.query,
           ...req.params,
@@ -1077,12 +1083,21 @@ const listShopLivePerformance = async (req, res) => {
           request_id: payload?.request_id || null,
         };
       }
-      return loadShopLivePerformance({ shop, startDate, endDate, currency });
+      return loadShopLivePerformance(options);
     };
-    const { value: payload, hit } = await sellerAffiliateCache.getOrLoad(
+    const refresh = () => sellerAffiliateCache.getOrLoad(
       affiliateCacheKey('shop-live-performance', shop, req),
       load,
     );
+    if (!isDemoShop) {
+      const stored = await loadStoredShopLivePerformance(options);
+      res.json(stored);
+      void refresh().catch((error) => {
+        console.warn(`[livePerformanceService] Background refresh failed for shop ${shop.id}:`, error.message);
+      });
+      return;
+    }
+    const { value: payload, hit } = await refresh();
     res.set('X-Shop-Live-Performance-Cache', hit ? 'HIT' : 'MISS');
     res.json(payload);
   } catch (error) {
@@ -1263,7 +1278,7 @@ const loadTargetCollaborationSummaries = async (shop, targetIds) => {
   return rows;
 };
 
-const queryAffiliateOrdersFromDb = async (shop, query, { limit = 100, offset = 0 } = {}) => {
+const queryAffiliateOrdersFromDb = async (shop, query, { limit = 100, offset = 0, refreshFinance = true } = {}) => {
   const orderId = String(query.order_id || '').trim();
   const searchKeyword = String(query.keyword || '').trim();
   const effectiveOrderId = orderId || (/^\d{12,}$/.test(searchKeyword) ? searchKeyword : '');
@@ -1512,7 +1527,7 @@ const queryAffiliateOrdersFromDb = async (shop, query, { limit = 100, offset = 0
 
   const profiledOrders = await attachAffiliateOrderCreatorProfiles(shop.id, orders);
   return {
-    orders: await attachOrderFinance(shop, profiledOrders),
+    orders: await attachOrderFinance(shop, profiledOrders, { refresh: refreshFinance }),
     next_page_token: nextPageToken,
     total_count: count,
   };
@@ -1546,7 +1561,11 @@ const listAffiliateOrders = affiliateResponse('orders', async (shop, req) => {
     return {
       code: 0,
       message: 'Success',
-      data: await queryAffiliateOrdersFromDb(shop, req.query, { limit: pageSize, offset }),
+      data: await queryAffiliateOrdersFromDb(shop, req.query, {
+        limit: pageSize,
+        offset,
+        refreshFinance: req.query.finance_source !== 'db',
+      }),
     };
   }
 

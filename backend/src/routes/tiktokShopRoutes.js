@@ -27,7 +27,7 @@ const liveOrdersQuerySchema = z.object({
   create_time_lt: z.coerce.number().int().nonnegative().optional(),
   page_size: z.coerce.number().int().min(1).max(500).optional(),
   page_token: z.coerce.number().int().nonnegative().optional(),
-}).transform((query) => ({ ...query, source: 'db', content_type: 'LIVE' }));
+}).transform((query) => ({ ...query, source: 'db', content_type: 'LIVE', finance_source: 'db' }));
 
 adminRouter.get('/live-channels', requireLiveView, controller.listLiveChannels);
 adminRouter.get('/live-hosts', requireLiveView, validateQuery(z.object({ shop_id: positiveId('shop ID').optional() })), endpoint(liveHostService, 'list'));

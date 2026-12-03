@@ -6,6 +6,17 @@ const { mockModule } = require('./helpers/mockModule');
 
 test('the LIVE permission scopes analytics and order data to the LIVE page', async (t) => {
   const captured = {};
+  const tiktokShopServicePath = require.resolve('../src/services/tiktokShopService');
+  const tiktokShopService = require(tiktokShopServicePath);
+  const finance = { transactions: [{ id: 'saved-statement' }] };
+  let financeRequests = 0;
+  t.after(mockModule(tiktokShopServicePath, {
+    ...tiktokShopService,
+    getOrderStatementTransactions: async () => {
+      financeRequests += 1;
+      return { data: finance };
+    },
+  }));
   t.after(mockModule(require.resolve('../src/repositories/tiktokShopRepository'), {
     findChannels: async (options) => {
       captured.channelQuery = options;
@@ -29,11 +40,15 @@ test('the LIVE permission scopes analytics and order data to the LIVE page', asy
       }];
     },
     findShopWithAuthorization: async () => ({
-      id: 9, authorization_id: 11, authorization: { open_id: 'real-shop' },
+      id: 9, authorization_id: 11,
+      authorization: { open_id: 'real-shop', granted_scopes: [tiktokShopService.SELLER_FINANCE_SCOPE] },
     }),
     findAndCountAffiliateOrders: async (options, skuWhere, skuRequired) => {
       captured.orderQuery = { options, skuWhere, skuRequired };
-      return { count: 0, rows: [] };
+      return { count: 2, rows: [
+        { order_id: 'saved', raw_data: { order_status: 'DELIVERED', finance } },
+        { order_id: 'pending', raw_data: { order_status: 'DELIVERED' } },
+      ] };
     },
   }));
   const routePath = require.resolve('../src/routes/tiktokShopRoutes');
@@ -68,7 +83,7 @@ test('the LIVE permission scopes analytics and order data to the LIVE page', asy
   assert.equal((await request('live-orders', 'shop.analytics.view')).status, 403);
 
   const orders = await request('live-orders', livePermission, {
-    source: 'api', content_type: 'VIDEO', page_size: '25', page_token: '5',
+    source: 'api', finance_source: 'api', content_type: 'VIDEO', page_size: '25', page_token: '5',
   });
   assert.equal(orders.status, 200, orders.body.message);
   assert.equal(captured.orderQuery.options.limit, 25);
@@ -76,6 +91,9 @@ test('the LIVE permission scopes analytics and order data to the LIVE page', asy
   assert.equal(captured.orderQuery.skuRequired, true);
   assert.deepEqual(captured.orderQuery.skuWhere[Op.and][0].content_type[Op.in],
     ['LIVE', 'PRE_LIVE', 'LIVESTREAM', 'LIVE_STREAM']);
+  assert.deepEqual(orders.body.orders.map((order) => order.finance_status), ['AVAILABLE', 'PENDING']);
+  assert.deepEqual(orders.body.orders[0].finance, finance);
+  assert.equal(financeRequests, 0);
 
   const live = await request('live-analytics', livePermission, { start_date: '2026-11-01', end_date: '2026-11-02' });
   assert.equal(live.status, 200);

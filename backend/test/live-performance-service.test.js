@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { mockModule } = require('./helpers/mockModule');
 
 const {
   buildLiveSessions,
@@ -332,6 +333,53 @@ test('loadShopLivePerformance merges API lives and DB lives without losing histo
   assert.equal(oldLive.duration, 5400);
   assert.ok(newLive);
   assert.equal(newLive.duration, 3600);
+});
+
+test('LIVE endpoint responds from the DB while Compass is pending, even for an empty range', { timeout: 2000 }, async (t) => {
+  const servicePath = require.resolve('../src/services/tiktokShop/tiktokShopEndpointService');
+  const refresh = Promise.withResolvers();
+  const storedSession = { lives: [{ live_id: 'saved' }], order_referenced_lives: [] };
+  const emptyRange = { lives: [], order_referenced_lives: [] };
+  const refreshes = [];
+  t.after(mockModule(require.resolve('../src/repositories/tiktokShopRepository'), {
+    findShopWithAuthorization: async (id) => ({ id, authorization_id: id, authorization: { open_id: 'test-shop' } }),
+  }));
+  t.after(mockModule(require.resolve('../src/services/livePerformanceService'), {
+    loadStoredShopLivePerformance: async ({ shop }) => shop.id === 41
+      ? storedSession
+      : emptyRange,
+    loadShopLivePerformance: async ({ shop }) => {
+      refreshes.push(shop.id);
+      return refresh.promise;
+    },
+  }));
+  t.after(() => {
+    refresh.resolve(emptyRange);
+    delete require.cache[servicePath];
+  });
+  const { listShopLivePerformance } = require(servicePath);
+
+  const request = (id) => {
+    const reply = { body: null };
+    const done = listShopLivePerformance({
+      params: { shopId: String(id) },
+      query: { start_date: '2026-11-01', end_date: '2026-11-05' },
+    }, {
+      set() {},
+      json(body) { reply.body = body; },
+    });
+    return { reply, done };
+  };
+
+  const warm = request(41);
+  await warm.done;
+  assert.deepEqual(warm.reply.body, storedSession);
+  assert.deepEqual(refreshes, [41]);
+
+  const cold = request(42);
+  await cold.done;
+  assert.deepEqual(cold.reply.body, emptyRange);
+  assert.deepEqual(refreshes, [41, 42]);
 });
 
 test('buildLiveSessions extracts sales_performance and attributed metrics correctly', async () => {

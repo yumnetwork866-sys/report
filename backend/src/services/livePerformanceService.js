@@ -458,6 +458,15 @@ const loadOrderReferencedLiveSessions = async (
   }
 };
 
+const loadStoredShopLivePerformance = async ({ shop, startDate, endDate, db = sequelize }) => {
+  const lives = await loadPersistedLiveSessions(shop.id, { startDate, endDate, db });
+  const existingSessionIds = new Set(lives.map((live) => String(live.live_id)));
+  const orderReferencedLives = await loadOrderReferencedLiveSessions(shop.id, {
+    startDate, endDate, existingSessionIds, db,
+  });
+  return { lives, order_referenced_lives: orderReferencedLives };
+};
+
 const loadShopLivePerformance = async ({
   shop,
   startDate,
@@ -541,6 +550,7 @@ module.exports = {
   loadHashtagHosts,
   loadPersistedLiveSessions,
   loadShopLivePerformance,
+  loadStoredShopLivePerformance,
   mergeSessions,
   resolveAutoHost,
   saveLiveSessionPerformances,
