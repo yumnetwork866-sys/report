@@ -104,6 +104,7 @@ import {
 
 const TOTAL_SERIES_ID = '__total__';
 const TOTAL_LINE_COLOR = '#0f172a';
+const LIVE_REPORT_SOURCES = ['analytics', 'hosts', 'ads', 'orders', 'performance'];
 const shopMarket = (shop) => {
   const region = String(shop.region || '').trim().toUpperCase();
   return /^[A-Z]{2}$/.test(region) ? region : 'unknown';
@@ -276,6 +277,15 @@ const LiveAnalytics = () => {
   const selectedShopId = selectedMarket ? 'all' : inventoryShopId;
   const selectedShop = selectedMarket ? null : inventoryShop;
   const shops = selectedMarket?.shops || inventoryShops;
+  const reportSelection = useMemo(() => ({ selectedShopId, shops }), [selectedShopId, shops]);
+  const [completedSources, setCompletedSources] = useState({});
+  const markSourceComplete = useCallback((source) => {
+    setCompletedSources((current) => current[source] === reportSelection
+      ? current
+      : { ...current, [source]: reportSelection });
+  }, [reportSelection]);
+  const markAnalyticsComplete = useCallback(() => markSourceComplete('analytics'), [markSourceComplete]);
+  const reportLoading = inventoryLoading || LIVE_REPORT_SOURCES.some((source) => completedSources[source] !== reportSelection);
 
   const changeLiveShop = (id) => {
     if (id.startsWith('market:')) {
@@ -326,6 +336,7 @@ const LiveAnalytics = () => {
     managementOnly: false,
     missingAnalyticsScope: !selectedMarket && missingAnalyticsScope,
     onError: setError,
+    onSettled: markAnalyticsComplete,
     selectedShopId,
     shops,
     startDate,
@@ -358,9 +369,11 @@ const LiveAnalytics = () => {
       setHostAssignments(Object.fromEntries(rows.map((row) => [`${row.shop_id}:${row.session_id}`, row])));
     }).catch((err) => {
       if (!controller.signal.aborted) setError(err.message);
+    }).finally(() => {
+      if (!controller.signal.aborted) markSourceComplete('hosts');
     });
     return () => controller.abort();
-  }, [selectedMarket, selectedShopId]);
+  }, [markSourceComplete, selectedMarket, selectedShopId]);
 
   useEffect(() => {
     if (!canEditHost) return;
@@ -409,9 +422,12 @@ const LiveAnalytics = () => {
         });
         setSessionAdsMap((previous) => ({ ...previous, ...map }));
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) markSourceComplete('ads');
+      });
     return () => controller.abort();
-  }, [selectedMarket, selectedShopId, startDate, endDate]);
+  }, [endDate, markSourceComplete, selectedMarket, selectedShopId, startDate]);
 
   // Multi-shop compare state
   const [toggledOffShopIds, setToggledOffShopIds] = useState(() => new Set());
@@ -553,6 +569,7 @@ const LiveAnalytics = () => {
     if (invalidRange) {
       setLiveOrders([]);
       setLiveOrdersLoading(false);
+      markSourceComplete('orders');
       return () => controller.abort();
     }
 
@@ -610,7 +627,10 @@ const LiveAnalytics = () => {
           console.error('[LiveAnalytics] Failed to fetch live orders:', err);
         }
       } finally {
-        if (active) setLiveOrdersLoading(false);
+        if (active) {
+          setLiveOrdersLoading(false);
+          markSourceComplete('orders');
+        }
       }
     };
 
@@ -620,7 +640,7 @@ const LiveAnalytics = () => {
       active = false;
       controller.abort();
     };
-  }, [endDate, invalidRange, periodPreset, selectedShop, selectedShopId, shops, startDate]);
+  }, [endDate, invalidRange, markSourceComplete, periodPreset, selectedShop, selectedShopId, shops, startDate]);
 
   useEffect(() => {
     let active = true;
@@ -629,6 +649,7 @@ const LiveAnalytics = () => {
     if (invalidRange) {
       setLivePerformances([]);
       setOrderReferencedPerformances([]);
+      markSourceComplete('performance');
       return () => controller.abort();
     }
 
@@ -667,6 +688,8 @@ const LiveAnalytics = () => {
         if (err.name !== 'AbortError') {
           console.error('[LiveAnalytics] Failed to fetch live performance:', err);
         }
+      } finally {
+        if (active) markSourceComplete('performance');
       }
     };
 
@@ -676,42 +699,7 @@ const LiveAnalytics = () => {
       active = false;
       controller.abort();
     };
-  }, [currency, endDate, invalidRange, periodPreset, selectedShop, selectedShopId, shops, startDate]);
-
-  useEffect(() => {
-    if (!livePerformances.length) return;
-    if (sessionAdsMap && Object.keys(sessionAdsMap).length > 0) return;
-    const controller = new AbortController();
-    const compactSessions = livePerformances.filter((lp) => (
-      selectedShopId === 'all' ? shopsById.has(String(lp.shopId)) : String(lp.shopId) === selectedShopId
-    )).map((lp) => ({
-      session_id: lp.live_id || lp.id,
-      shop_id: lp.shopId || selectedShopId,
-      start_time: lp.start_time,
-      title: lp.title,
-      creator: lp.creator_username || lp.creator?.user_name,
-      gmv: Number(lp.gmv?.amount || lp.revenue?.amount || lp.gmv || 0),
-    }));
-    if (!compactSessions.length) return;
-
-    const fetchAdsForSessions = (shopId, signal) => {
-      const sessions = shopId === 'all' ? compactSessions : compactSessions.filter((row) => String(row.shop_id) === String(shopId));
-      return sessions.length ? fetchLiveSessionAds(shopId, { sessions, signal }) : Promise.resolve([]);
-    };
-    fetchLiveRowsForSelection(fetchAdsForSessions, selectedShopId, selectedMarket, controller.signal)
-      .then((rows) => {
-        if (controller.signal.aborted || !Array.isArray(rows) || !rows.length) return;
-        const map = {};
-        rows.forEach((row) => {
-          map[`${row.shop_id}:${row.session_id}`] = row;
-          map[row.session_id] = row;
-        });
-        setSessionAdsMap((prev) => ({ ...prev, ...map }));
-      })
-      .catch(() => {});
-
-    return () => controller.abort();
-  }, [livePerformances, selectedMarket, selectedShopId, sessionAdsMap, shopsById]);
+  }, [currency, endDate, invalidRange, markSourceComplete, periodPreset, selectedShop, selectedShopId, shops, startDate]);
 
   const { livePerformanceByShopSession, livePerformancesByShop } = useMemo(() => {
     const bySession = new Map();
@@ -1915,8 +1903,9 @@ const LiveAnalytics = () => {
     );
   };
 
+  const kpisLoading = reportLoading || analyticsLoading;
   const renderDelta = useCallback((change, fallbackText) => {
-    if (analyticsLoading) return <span className="shop-analytics__change is-muted">{t('common.loading')}</span>;
+    if (kpisLoading) return <span className="shop-analytics__change is-muted">{t('common.loading')}</span>;
     if (change === null || change === undefined) {
       if (fallbackText) return <span className="shop-analytics__change is-muted">{fallbackText}</span>;
       return <span className="shop-analytics__change is-muted">{t('shopAnalytics.noComparison')}</span>;
@@ -1930,7 +1919,7 @@ const LiveAnalytics = () => {
         {' '}{direction}{' '}{Math.abs(change).toLocaleString(locale, { maximumFractionDigits: 1 })}%{' '}{t('shopAnalytics.vsPrevious')}
       </span>
     );
-  }, [analyticsLoading, locale, t]);
+  }, [kpisLoading, locale, t]);
 
   return (
     <div className="page live-analytics">
@@ -1959,7 +1948,7 @@ const LiveAnalytics = () => {
       ) : null}
 
       {/* KPI Cards matching Overview Page */}
-      <section className="page__stats shop-analytics__stats" aria-label={t('liveAnalytics.title')}>
+      <section className="page__stats shop-analytics__stats" aria-label={t('liveAnalytics.title')} aria-busy={kpisLoading}>
         {/* HÀNG 1: GMV LIVE | TỈ TRỌNG LIVE | ĐƠN HÀNG LIVE */}
         {/* KPI 1: Live GMV */}
         <article className="stat-card shop-analytics__stat shop-analytics__stat--gmv">
@@ -1970,7 +1959,7 @@ const LiveAnalytics = () => {
             </span>
           </div>
           <p className="stat-card__value">
-            {analyticsLoading ? <span className="shop-analytics__value-skeleton" /> : formatMoney(liveGmv)}
+            {kpisLoading ? <span className="shop-analytics__value-skeleton" /> : formatMoney(liveGmv)}
           </p>
           {renderDelta(liveGmvChange, `${formatPercent(liveGmvShare)} ${t('liveAnalytics.pctOfTotal')}`)}
         </article>
@@ -1984,10 +1973,10 @@ const LiveAnalytics = () => {
             </span>
           </div>
           <p className="stat-card__value">
-            {analyticsLoading ? <span className="shop-analytics__value-skeleton" /> : formatPercent(liveGmvShare)}
+            {kpisLoading ? <span className="shop-analytics__value-skeleton" /> : formatPercent(liveGmvShare)}
           </p>
           <span className="shop-analytics__change is-muted">
-            {t('liveAnalytics.pctOfTotal')} ({formatMoney(totalShopGmv)})
+            {t('liveAnalytics.pctOfTotal')}{!kpisLoading ? ` (${formatMoney(totalShopGmv)})` : null}
           </span>
         </article>
 
@@ -2000,7 +1989,7 @@ const LiveAnalytics = () => {
             </span>
           </div>
           <p className="stat-card__value">
-            {analyticsLoading ? <span className="shop-analytics__value-skeleton" /> : formatNumber(displayLiveOrders)}
+            {kpisLoading ? <span className="shop-analytics__value-skeleton" /> : formatNumber(displayLiveOrders)}
           </p>
           <span className="shop-analytics__change is-muted">
             {t('liveAnalytics.liveOrdersDesc')}
@@ -2017,10 +2006,10 @@ const LiveAnalytics = () => {
             </span>
           </div>
           <p className="stat-card__value">
-            {analyticsLoading ? <span className="shop-analytics__value-skeleton" /> : (totalLiveAdsCost !== null ? formatMoney(totalLiveAdsCost) : '—')}
+            {kpisLoading ? <span className="shop-analytics__value-skeleton" /> : (totalLiveAdsCost !== null ? formatMoney(totalLiveAdsCost) : '—')}
           </p>
           <span className="shop-analytics__change is-muted">
-            {sessionsWithAdsCount > 0
+            {!kpisLoading && sessionsWithAdsCount > 0
               ? `${sessionsWithAdsCount} ${t('liveAnalytics.sessionsWithAds', 'phiên có chạy Ads')}`
               : t('liveAnalytics.liveAdsCostDesc', 'Tổng chi phí quảng cáo Livestream')}
           </span>
@@ -2035,10 +2024,10 @@ const LiveAnalytics = () => {
             </span>
           </div>
           <p className="stat-card__value">
-            {analyticsLoading ? <span className="shop-analytics__value-skeleton" /> : (overallCostRevenueRatio !== null ? `${overallCostRevenueRatio.toFixed(2)}%` : '—')}
+            {kpisLoading ? <span className="shop-analytics__value-skeleton" /> : (overallCostRevenueRatio !== null ? `${overallCostRevenueRatio.toFixed(2)}%` : '—')}
           </p>
           <span className="shop-analytics__change is-muted">
-            {totalLiveAdsCost && totalLiveAdsCost > 0 && liveGmv > 0
+            {!kpisLoading && totalLiveAdsCost && totalLiveAdsCost > 0 && liveGmv > 0
               ? `${formatMoney(totalLiveAdsCost)} / ${formatMoney(liveGmv)}`
               : t('liveAnalytics.liveCostRevenueRatioDesc', 'Chi phí Ads / GMV Live')}
           </span>
@@ -2053,12 +2042,12 @@ const LiveAnalytics = () => {
             </span>
           </div>
           <p className="stat-card__value">
-            {liveOrdersLoading && !sessionList.length ? <span className="shop-analytics__value-skeleton" /> : formatNumber(filteredSessions.length)}
+            {kpisLoading || (liveOrdersLoading && !sessionList.length) ? <span className="shop-analytics__value-skeleton" /> : formatNumber(filteredSessions.length)}
           </p>
           <span className="shop-analytics__change is-muted">
             <Users size={13} style={{ display: 'inline', marginRight: 4, verticalAlign: -1 }} />
-            {distinctHosts} {t('liveAnalytics.liveHosts')}
-            {totalLiveComments > 0 ? (
+            {kpisLoading ? '—' : distinctHosts} {t('liveAnalytics.liveHosts')}
+            {!kpisLoading && totalLiveComments > 0 ? (
               <span style={{ marginLeft: 6 }}>
                 · <MessageSquare size={12} style={{ display: 'inline', verticalAlign: -1, marginRight: 2 }} />
                 {formatNumber(totalLiveComments)} {t('comments', 'bình luận')}
@@ -2077,10 +2066,10 @@ const LiveAnalytics = () => {
             </span>
           </div>
           <p className="stat-card__value">
-            {analyticsLoading ? <span className="shop-analytics__value-skeleton" /> : (overallGmvPerHour > 0 ? formatMoney(overallGmvPerHour) : '—')}
+            {kpisLoading ? <span className="shop-analytics__value-skeleton" /> : (overallGmvPerHour > 0 ? formatMoney(overallGmvPerHour) : '—')}
           </p>
           <span className="shop-analytics__change is-muted">
-            {totalLiveDurationSec > 0 ? (
+            {!kpisLoading && totalLiveDurationSec > 0 ? (
               <>
                 <Clock size={12} style={{ display: 'inline', verticalAlign: -1, marginRight: 3 }} />
                 {formatTotalDuration(totalLiveDurationSec, language)}
@@ -2098,7 +2087,7 @@ const LiveAnalytics = () => {
             </span>
           </div>
           <p className="stat-card__value">
-            {analyticsLoading ? <span className="shop-analytics__value-skeleton" /> : formatMoney(liveAov)}
+            {kpisLoading ? <span className="shop-analytics__value-skeleton" /> : formatMoney(liveAov)}
           </p>
           <span className="shop-analytics__change is-muted">
             {t('liveAnalytics.liveAovDesc')}
@@ -2113,11 +2102,11 @@ const LiveAnalytics = () => {
               <Target size={18} />
             </span>
           </div>
-          <p className="stat-card__value" style={{ color: overallClosingRate && overallClosingRate > 0 ? '#16a34a' : 'inherit' }}>
-            {analyticsLoading ? <span className="shop-analytics__value-skeleton" /> : (overallClosingRate !== null ? `${overallClosingRate.toFixed(2)}%` : '—')}
+          <p className="stat-card__value" style={{ color: !kpisLoading && overallClosingRate > 0 ? '#16a34a' : 'inherit' }}>
+            {kpisLoading ? <span className="shop-analytics__value-skeleton" /> : (overallClosingRate !== null ? `${overallClosingRate.toFixed(2)}%` : '—')}
           </p>
           <span className="shop-analytics__change is-muted">
-            {totalLiveComments > 0
+            {!kpisLoading && totalLiveComments > 0
               ? `${formatNumber(displayLiveOrders)} ${t('liveAnalytics.orders', 'đơn')} / ${formatNumber(totalLiveComments)} CMT`
               : t('liveAnalytics.liveClosingRateDesc', 'Số đơn / Bình luận')}
           </span>
@@ -2125,8 +2114,8 @@ const LiveAnalytics = () => {
       </section>
 
       {/* Daily Live Revenue Chart Card */}
-      <section className="live-analytics__chart-card">
-        {isMultiShop ? (
+      <section className="live-analytics__chart-card" aria-busy={reportLoading}>
+        {isMultiShop && !reportLoading ? (
           <div className="live-analytics__chart-header">
             <div className="shop-analytics__compare-wrapper" ref={compareWrapperRef}>
               <button
@@ -2200,7 +2189,7 @@ const LiveAnalytics = () => {
         ) : null}
 
         <div style={{ width: '100%', height: 320 }}>
-          {liveIntervals.length ? (
+          {!reportLoading && liveIntervals.length ? (
             <ResponsiveContainer width="100%" height="100%">
               {isMultiShop ? (
                 <ComposedChart data={liveIntervals} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
@@ -2293,7 +2282,7 @@ const LiveAnalytics = () => {
             </ResponsiveContainer>
           ) : (
             <div className="empty-state empty-state--compact" style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <span>{t('shopAnalytics.noData')}</span>
+              <span>{t(reportLoading ? 'common.loading' : 'shopAnalytics.noData')}</span>
             </div>
           )}
         </div>
@@ -2311,7 +2300,7 @@ const LiveAnalytics = () => {
           >
             <Radio size={15} />
             <span>{t('liveAnalytics.tabOverview')}</span>
-            <span className="live-analytics__tab-count">{filteredSessions.length}</span>
+            <span className="live-analytics__tab-count">{reportLoading ? '—' : filteredSessions.length}</span>
           </button>
           <button
             type="button"
@@ -2322,7 +2311,7 @@ const LiveAnalytics = () => {
           >
             <Award size={15} />
             <span>{t('liveAnalytics.tabHosts', 'Xếp hạng Host')}</span>
-            <span className="live-analytics__tab-count">{filteredHostLeaderboard.filter((h) => !h.isUnassigned).length}</span>
+            <span className="live-analytics__tab-count">{reportLoading ? '—' : filteredHostLeaderboard.filter((h) => !h.isUnassigned).length}</span>
           </button>
           <button
             type="button"
@@ -2333,7 +2322,7 @@ const LiveAnalytics = () => {
           >
             <Users size={15} />
             <span>{t('liveAnalytics.tabChannels')}</span>
-            <span className="live-analytics__tab-count">{filteredChannelList.length}</span>
+            <span className="live-analytics__tab-count">{reportLoading ? '—' : filteredChannelList.length}</span>
           </button>
           <button
             type="button"
@@ -2344,7 +2333,7 @@ const LiveAnalytics = () => {
           >
             <Package size={15} />
             <span>{t('liveAnalytics.tabProducts')}</span>
-            <span className="live-analytics__tab-count">{filteredProducts.length}</span>
+            <span className="live-analytics__tab-count">{reportLoading ? '—' : filteredProducts.length}</span>
           </button>
           <button
             type="button"
@@ -2355,7 +2344,7 @@ const LiveAnalytics = () => {
           >
             <ShoppingBag size={15} />
             <span>{t('liveAnalytics.tabOrders')}</span>
-            <span className="live-analytics__tab-count">{filteredOrders.length}</span>
+            <span className="live-analytics__tab-count">{reportLoading ? '—' : filteredOrders.length}</span>
           </button>
         </div>
 
@@ -2422,7 +2411,7 @@ const LiveAnalytics = () => {
             <button
               type="button"
               className="button button--secondary"
-              disabled={exportingHostsExcel || !filteredHostLeaderboard.length}
+              disabled={reportLoading || exportingHostsExcel || !filteredHostLeaderboard.length}
               onClick={handleExportHostLeaderboardExcel}
               title={t('liveAnalytics.exportHostsExcelTooltip', 'Xuất Excel xếp hạng Host (1 sheet tổng + mỗi Host 1 tab chi tiết khớp đơn)')}
               style={{
@@ -2476,7 +2465,10 @@ const LiveAnalytics = () => {
       ) : null}
 
       {/* Tab 1: Sessions & Hosts */}
-      {activeTab === 'overview' ? (
+      {reportLoading ? (
+        <div className="live-analytics__section empty-state empty-state--compact" role="status">{t('common.loading')}</div>
+      ) : null}
+      {!reportLoading && activeTab === 'overview' ? (
         <section className="live-analytics__section live-analytics__section--flush">
           <div className="table-wrap live-analytics__table-wrap">
             <table className="data-table">
@@ -2673,7 +2665,7 @@ const LiveAnalytics = () => {
       ) : null}
 
       {/* Tab: Hosts (Xếp hạng & Báo cáo Host) */}
-      {activeTab === 'hosts' ? (
+      {!reportLoading && activeTab === 'hosts' ? (
         <section className="live-analytics__section live-analytics__section--flush">
           <div className="table-wrap live-analytics__table-wrap">
             <table className="data-table">
@@ -2932,7 +2924,7 @@ const LiveAnalytics = () => {
       ) : null}
 
       {/* Tab 2: Channels (Kênh Live) */}
-      {activeTab === 'channels' ? (
+      {!reportLoading && activeTab === 'channels' ? (
         <section className="live-analytics__section live-analytics__section--flush">
           <div className="table-wrap live-analytics__table-wrap">
             <table className="data-table">
@@ -3058,7 +3050,7 @@ const LiveAnalytics = () => {
       ) : null}
 
       {/* Tab 3: Top Products */}
-      {activeTab === 'products' ? (
+      {!reportLoading && activeTab === 'products' ? (
         <section className="live-analytics__section">
           {!filteredProducts.length ? (
             <div className="empty-state empty-state--compact">
@@ -3100,7 +3092,7 @@ const LiveAnalytics = () => {
       ) : null}
 
       {/* Tab 3: Live Orders List */}
-      {activeTab === 'orders' ? (
+      {!reportLoading && activeTab === 'orders' ? (
         <section className="live-analytics__section live-analytics__section--flush">
           <div className="table-wrap live-analytics__table-wrap">
             <table className="data-table">

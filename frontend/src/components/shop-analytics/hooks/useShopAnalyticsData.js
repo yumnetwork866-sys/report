@@ -25,6 +25,7 @@ const useShopAnalyticsData = ({
   managementOnly,
   missingAnalyticsScope,
   onError,
+  onSettled,
   selectedShopId,
   shops = [],
   startDate,
@@ -39,6 +40,7 @@ const useShopAnalyticsData = ({
     if (selectedShopId === 'all' && !shops.length) {
       setSnapshot(null);
       setAnalyticsLoading(false);
+      onSettled?.();
       return undefined;
     }
     if (!canLoadShopAnalytics({
@@ -46,6 +48,7 @@ const useShopAnalyticsData = ({
     })) {
       setSnapshot(null);
       setAnalyticsLoading(false);
+      onSettled?.();
       return undefined;
     }
     const controller = new AbortController();
@@ -106,17 +109,20 @@ const useShopAnalyticsData = ({
         }
         if (!controller.signal.aborted) setSnapshot(nextSnapshot);
       } catch (error) {
-        if (error.name !== 'AbortError') {
+        if (!controller.signal.aborted && error.name !== 'AbortError') {
           setSnapshot(null);
           onError(error.message || t('shopAnalytics.loadError'));
         }
       } finally {
-        if (!controller.signal.aborted) setAnalyticsLoading(false);
+        if (!controller.signal.aborted) {
+          setAnalyticsLoading(false);
+          onSettled?.();
+        }
       }
     };
     loadRange();
     return () => controller.abort();
-  }, [canSync, currency, endDate, fetchAnalytics, invalidRange, managementOnly, missingAnalyticsScope, onError,
+  }, [canSync, currency, endDate, fetchAnalytics, invalidRange, managementOnly, missingAnalyticsScope, onError, onSettled,
     selectedShopId, shops, startDate, t, tokenExpired, videoOnly]);
 
   const intervals = useMemo(
