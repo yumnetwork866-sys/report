@@ -1679,6 +1679,8 @@
     "loadingConnections": "Đang tải kết nối Seller"
   },
   "liveAnalytics": {
+    "showShopsInMarket": "Mở danh sách shop · {{market}}",
+    "unknownMarket": "Chưa xác định thị trường",
     "colTikTokAccount": "Tài khoản TikTok",
     "editHost": "Chỉnh sửa Host",
     "addHost": "Gán Host",

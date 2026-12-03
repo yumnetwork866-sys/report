@@ -6,7 +6,7 @@ import { dateOnly, shiftDate } from './shopAnalyticsUtils';
 
 const ShopAnalyticsFilters = ({
   endDate, invalidRange, loading, onEndDateChange, onPeriodChange, onShopChange,
-  onStartDateChange, periodOptions, periodPreset, selectedShopId, shops, startDate, t,
+  onStartDateChange, periodOptions, periodPreset, selectedShopId, shops, startDate, t, marketGroups,
 }) => (
   <section className="shop-analytics__filters" aria-label={t('shopAnalytics.filtersTitle')}>
     <div className="shop-analytics__filter-grid">
@@ -22,6 +22,7 @@ const ShopAnalyticsFilters = ({
           unknownLabel={t('common.unknown')}
           allLabel={t('shopAnalytics.allShops')}
           allDescription={t('shopAnalytics.allShopsCount', { count: shops.length })}
+          marketGroups={marketGroups}
         />
       </div>
       <div className="field">

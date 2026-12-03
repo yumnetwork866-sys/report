@@ -1680,6 +1680,8 @@
     "loadingConnections": "Loading Seller connections"
   },
   "liveAnalytics": {
+    "showShopsInMarket": "Show shops · {{market}}",
+    "unknownMarket": "Unknown market",
     "colTikTokAccount": "TikTok account",
     "editHost": "Edit Host",
     "addHost": "Assign Host",

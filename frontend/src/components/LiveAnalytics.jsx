@@ -104,6 +104,18 @@ import {
 
 const TOTAL_SERIES_ID = '__total__';
 const TOTAL_LINE_COLOR = '#0f172a';
+const shopMarket = (shop) => {
+  const region = String(shop.region || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(region) ? region : 'unknown';
+};
+
+const fetchLiveRowsForSelection = async (fetchRows, shopId, market, signal) => {
+  if (!market) return fetchRows(shopId, signal);
+  const results = await Promise.allSettled(market.shops.map((shop) => fetchRows(shop.id, signal)));
+  const successful = results.filter((result) => result.status === 'fulfilled');
+  if (!successful.length && results.length) throw results[0].reason;
+  return successful.flatMap((result) => result.value);
+};
 
 const CHART_TOOLTIP_STYLE = {
   borderRadius: 8,
@@ -223,11 +235,56 @@ const LiveAnalytics = () => {
     channels: internalChannels = [],
     loading: inventoryLoading,
     missingAnalyticsScope,
-    selectedShop,
-    selectedShopId,
-    shops,
+    selectedShop: inventoryShop,
+    selectedShopId: inventoryShopId,
+    shops: inventoryShops,
     tokenExpired,
   } = inventory;
+
+  const [marketId, setMarketId] = useState(null);
+  const marketGroups = useMemo(() => {
+    const names = new Intl.DisplayNames([locale], { type: 'region' });
+    const groups = new Map();
+    inventoryShops.forEach((shop) => {
+      const code = shopMarket(shop);
+      if (!groups.has(code)) groups.set(code, []);
+      groups.get(code).push(shop);
+    });
+    return [...groups].map(([code, marketShops]) => {
+      const name = code === 'unknown' ? t('liveAnalytics.unknownMarket') : names.of(code);
+      const shopCountLabel = t('shopAnalytics.allShopsCount', { count: marketShops.length });
+      return {
+        code,
+        name,
+        shops: marketShops,
+        showShopsLabel: t('liveAnalytics.showShopsInMarket', { market: name }),
+        selection: {
+          id: `market:${code}`,
+          name,
+          region: shopCountLabel,
+          isAll: true,
+        },
+      };
+    }).sort((a, b) => {
+      if (a.code === 'unknown') return 1;
+      if (b.code === 'unknown') return -1;
+      return a.name.localeCompare(b.name, locale);
+    });
+  }, [inventoryShops, locale, t]);
+
+  const selectedMarket = marketGroups.find((group) => group.selection.id === marketId);
+  const selectedShopId = selectedMarket ? 'all' : inventoryShopId;
+  const selectedShop = selectedMarket ? null : inventoryShop;
+  const shops = selectedMarket?.shops || inventoryShops;
+
+  const changeLiveShop = (id) => {
+    if (id.startsWith('market:')) {
+      setMarketId(id);
+    } else {
+      setMarketId(null);
+      changeSelectedShop(id);
+    }
+  };
 
   const internalChannelUsernames = useMemo(() => {
     const set = new Set();
@@ -235,12 +292,12 @@ const LiveAnalytics = () => {
       const u = String(c.username || '').trim().toLowerCase().replace(/^@+/, '');
       if (u) set.add(u);
     });
-    (Array.isArray(shops) ? shops : []).forEach((s) => {
+    inventoryShops.forEach((s) => {
       const u = String(s.avatar_channel?.username || '').trim().toLowerCase().replace(/^@+/, '');
       if (u) set.add(u);
     });
     return set;
-  }, [internalChannels, shops]);
+  }, [internalChannels, inventoryShops]);
 
   const shopsById = useMemo(() => {
     const map = new Map();
@@ -253,12 +310,8 @@ const LiveAnalytics = () => {
   const allShopsSelected = selectedShopId === 'all';
   const isCrossBorder = useMemo(() => {
     if (!allShopsSelected || !shops.length) return false;
-    const regions = new Set(
-      shops
-        .map((shop) => String(shop.region || shop.authorization?.app?.region || 'VN').trim().toUpperCase())
-        .filter(Boolean),
-    );
-    return regions.size > 1;
+    const regions = new Set(shops.map(shopMarket));
+    return regions.size > 1 || (shops.length > 1 && regions.has('unknown'));
   }, [allShopsSelected, shops]);
 
   const currency = isCrossBorder ? 'USD' : 'LOCAL';
@@ -271,13 +324,13 @@ const LiveAnalytics = () => {
     fetchAnalytics: fetchTikTokShopLiveAnalytics,
     invalidRange,
     managementOnly: false,
-    missingAnalyticsScope,
+    missingAnalyticsScope: !selectedMarket && missingAnalyticsScope,
     onError: setError,
     selectedShopId,
     shops,
     startDate,
     t,
-    tokenExpired,
+    tokenExpired: !selectedMarket && tokenExpired,
     videoOnly: false,
   });
 
@@ -287,22 +340,27 @@ const LiveAnalytics = () => {
     intervals,
     shopSeries,
     snapshot,
+    setSnapshot,
     totals,
   } = analytics;
+
+  useEffect(() => {
+    setSnapshot(null);
+  }, [selectedMarket, selectedShopId, setSnapshot]);
 
   const isMultiShop = allShopsSelected && Array.isArray(shopSeries) && shopSeries.length > 1;
 
   useEffect(() => {
     const controller = new AbortController();
     setHostAssignments({});
-    fetchLiveHosts(selectedShopId, controller.signal).then((rows) => {
+    fetchLiveRowsForSelection(fetchLiveHosts, selectedShopId, selectedMarket, controller.signal).then((rows) => {
       if (controller.signal.aborted) return;
       setHostAssignments(Object.fromEntries(rows.map((row) => [`${row.shop_id}:${row.session_id}`, row])));
     }).catch((err) => {
       if (!controller.signal.aborted) setError(err.message);
     });
     return () => controller.abort();
-  }, [selectedShopId]);
+  }, [selectedMarket, selectedShopId]);
 
   useEffect(() => {
     if (!canEditHost) return;
@@ -340,19 +398,20 @@ const LiveAnalytics = () => {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchLiveSessionAds(selectedShopId, controller.signal)
+    setSessionAdsMap({});
+    fetchLiveRowsForSelection(fetchLiveSessionAds, selectedShopId, selectedMarket, controller.signal)
       .then((rows) => {
-        if (controller.signal.aborted || !Array.isArray(rows)) return;
+        if (controller.signal.aborted || !Array.isArray(rows) || !rows.length) return;
         const map = {};
         rows.forEach((row) => {
           map[`${row.shop_id}:${row.session_id}`] = row;
           map[row.session_id] = row;
         });
-        setSessionAdsMap(map);
+        setSessionAdsMap((previous) => ({ ...previous, ...map }));
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [selectedShopId, startDate, endDate]);
+  }, [selectedMarket, selectedShopId, startDate, endDate]);
 
   // Multi-shop compare state
   const [toggledOffShopIds, setToggledOffShopIds] = useState(() => new Set());
@@ -364,7 +423,7 @@ const LiveAnalytics = () => {
     setSelectedChannel('all');
     setSelectedHost('all');
     setSourceType('shop');
-  }, [selectedShopId]);
+  }, [selectedMarket, selectedShopId]);
 
   useEffect(() => {
     if (!dropdownOpen) return undefined;
@@ -480,6 +539,12 @@ const LiveAnalytics = () => {
   const [liveOrdersLoading, setLiveOrdersLoading] = useState(false);
   const [livePerformances, setLivePerformances] = useState([]);
   const [orderReferencedPerformances, setOrderReferencedPerformances] = useState([]);
+
+  useEffect(() => {
+    setLiveOrders([]);
+    setLivePerformances([]);
+    setOrderReferencedPerformances([]);
+  }, [selectedMarket, selectedShopId]);
 
   useEffect(() => {
     let active = true;
@@ -614,10 +679,12 @@ const LiveAnalytics = () => {
   }, [currency, endDate, invalidRange, periodPreset, selectedShop, selectedShopId, shops, startDate]);
 
   useEffect(() => {
-    if (!Array.isArray(livePerformances) || livePerformances.length === 0) return;
+    if (!livePerformances.length) return;
     if (sessionAdsMap && Object.keys(sessionAdsMap).length > 0) return;
     const controller = new AbortController();
-    const compactSessions = livePerformances.map((lp) => ({
+    const compactSessions = livePerformances.filter((lp) => (
+      selectedShopId === 'all' ? shopsById.has(String(lp.shopId)) : String(lp.shopId) === selectedShopId
+    )).map((lp) => ({
       session_id: lp.live_id || lp.id,
       shop_id: lp.shopId || selectedShopId,
       start_time: lp.start_time,
@@ -625,10 +692,15 @@ const LiveAnalytics = () => {
       creator: lp.creator_username || lp.creator?.user_name,
       gmv: Number(lp.gmv?.amount || lp.revenue?.amount || lp.gmv || 0),
     }));
+    if (!compactSessions.length) return;
 
-    fetchLiveSessionAds(selectedShopId, { sessions: compactSessions, signal: controller.signal })
+    const fetchAdsForSessions = (shopId, signal) => {
+      const sessions = shopId === 'all' ? compactSessions : compactSessions.filter((row) => String(row.shop_id) === String(shopId));
+      return sessions.length ? fetchLiveSessionAds(shopId, { sessions, signal }) : Promise.resolve([]);
+    };
+    fetchLiveRowsForSelection(fetchAdsForSessions, selectedShopId, selectedMarket, controller.signal)
       .then((rows) => {
-        if (controller.signal.aborted || !Array.isArray(rows)) return;
+        if (controller.signal.aborted || !Array.isArray(rows) || !rows.length) return;
         const map = {};
         rows.forEach((row) => {
           map[`${row.shop_id}:${row.session_id}`] = row;
@@ -639,7 +711,7 @@ const LiveAnalytics = () => {
       .catch(() => {});
 
     return () => controller.abort();
-  }, [livePerformances, selectedShopId, sessionAdsMap]);
+  }, [livePerformances, selectedMarket, selectedShopId, sessionAdsMap, shopsById]);
 
   const { livePerformanceByShopSession, livePerformancesByShop } = useMemo(() => {
     const bySession = new Map();
@@ -1658,9 +1730,9 @@ const LiveAnalytics = () => {
         };
       });
 
-      const shopLabel = selectedShopId === 'all'
+      const shopLabel = selectedMarket?.name || (selectedShopId === 'all'
         ? t('common.allShops', 'Tất cả Shop')
-        : (selectedShop?.name || `Shop ${selectedShopId}`);
+        : (selectedShop?.name || `Shop ${selectedShopId}`));
 
       await exportLiveHostLeaderboardExcel({
         shopName: shopLabel,
@@ -1677,7 +1749,7 @@ const LiveAnalytics = () => {
     } finally {
       setExportingHostsExcel(false);
     }
-  }, [exportingHostsExcel, filteredHostLeaderboard, t, displayCurrency, shopsById, selectedShop, selectedShopId, startDate, endDate, toDisplayCurrency]);
+  }, [exportingHostsExcel, filteredHostLeaderboard, t, displayCurrency, shopsById, selectedMarket, selectedShop, selectedShopId, startDate, endDate, toDisplayCurrency]);
 
   // Host options for dropdown filter
   const hostFilterOptions = useMemo(() => {
@@ -1755,7 +1827,7 @@ const LiveAnalytics = () => {
 
   useEffect(() => {
     setSessionPage(1);
-  }, [endDate, searchKeyword, selectedChannel, selectedHost, selectedShopId, sourceType, startDate]);
+  }, [endDate, searchKeyword, selectedChannel, selectedHost, selectedMarket, selectedShopId, sourceType, startDate]);
 
   useEffect(() => {
     setSessionPage((page) => Math.min(page, totalSessionPages));
@@ -1869,12 +1941,13 @@ const LiveAnalytics = () => {
         loading={inventoryLoading}
         onEndDateChange={changeCustomEndDate}
         onPeriodChange={changePeriodPreset}
-        onShopChange={changeSelectedShop}
+        onShopChange={changeLiveShop}
         onStartDateChange={changeCustomDate(setStartDate, startDate)}
         periodOptions={periodOptions}
         periodPreset={periodPreset}
-        selectedShopId={selectedShopId}
-        shops={shops}
+        selectedShopId={selectedMarket?.selection.id || selectedShopId}
+        shops={inventoryShops}
+        marketGroups={marketGroups}
         startDate={startDate}
         t={t}
       />
