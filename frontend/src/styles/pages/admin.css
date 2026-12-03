@@ -410,19 +410,22 @@
 
 .employee-table__management-layout {
   display: grid;
-  grid-template-columns: minmax(240px, 30%) minmax(0, 70%);
+  grid-template-columns: minmax(240px, 30%) minmax(0, 1fr);
   min-height: 480px;
 }
 
 .employee-table__management-layout .employee-table__role-list-panel {
-  padding: 22px;
   border-right: 1px solid var(--color-border);
   border-bottom: 0;
 }
 
 .employee-table__management-layout .employee-table__role-form {
   min-width: 0;
-  border-left: 0;
+}
+
+.employee-table__role-empty {
+  display: grid;
+  place-items: center;
 }
 
 .employee-table__inline-error {
@@ -668,19 +671,22 @@
   --role-border: #dfe7e1;
   --role-border-active: #aec8b8;
   --role-accent: #557565;
-  width: min(640px, 100%);
+  width: min(720px, calc(100% - 32px));
   box-sizing: border-box;
   height: auto;
-  max-height: none;
+  max-height: calc(100dvh - 32px);
   padding: 0;
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
   border-color: var(--role-border);
   border-radius: 22px;
   background: var(--role-modal-bg);
   box-shadow: 0 24px 64px rgba(47, 65, 55, 0.15);
-  display: block;
 }
 
+.employee-table__role-modal::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+}
 
 .employee-table__role-backdrop {
   position: fixed;
@@ -705,10 +711,15 @@
 
 
 .employee-table__modal-header--roles {
+  align-items: center;
   border-color: var(--role-border);
   background: var(--role-panel-bg);
 }
 
+.employee-table__modal-header--roles h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
 
 .employee-table__modal-header--roles .employee-table__modal-eyebrow {
   color: var(--role-accent);
@@ -821,7 +832,7 @@
 .employee-table__role-list {
   display: grid;
   align-content: start;
-  gap: 8px;
+  gap: 4px;
   max-height: 520px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -831,35 +842,29 @@
 .employee-table__role-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px;
-  border: 1px solid var(--role-border);
+  gap: 4px;
+  padding-inline: 3px;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.76);
-  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+  transition: background-color 160ms ease;
 }
 
 
 .employee-table__role-item:hover {
-  transform: translateY(-2px);
-  border-color: var(--role-border-active);
-  background: #fff;
-  box-shadow: 0 8px 20px rgba(47, 65, 55, 0.09);
+  background: var(--color-surface-subtle);
 }
 
 
 .employee-table__role-item.is-active {
-  border-color: #2563eb;
-  background: #eef5ff;
-  box-shadow: inset 4px 0 0 #2563eb, 0 8px 20px rgba(37, 99, 235, 0.12);
+  background: var(--color-accent-soft);
 }
 
 .employee-table__role-item.is-active .employee-table__role-edit {
   background: transparent;
 }
 
-.employee-table__role-item.is-active .employee-table__role-name strong {
-  color: #1d4ed8;
+.employee-table__role-item.is-active .employee-table__role-name {
+  color: var(--color-primary);
 }
 
 
@@ -868,8 +873,9 @@
   flex: 1 1 auto;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
+  min-height: 40px;
   padding: 8px;
   border: 0;
   background: transparent;
@@ -880,27 +886,14 @@
 }
 
 
-.employee-table__role-edit > span:first-child {
-  display: grid;
-  gap: 4px;
-}
-
 .employee-table__role-edit:disabled {
   cursor: not-allowed;
 }
 
-.employee-table__role-edit:hover {
-  background: rgba(228, 239, 232, 0.42);
-}
-
 .employee-table__role-edit:focus-visible {
   border-radius: var(--radius-md);
-  outline: 2px solid var(--role-accent);
+  outline: 2px solid var(--color-primary);
   outline-offset: -2px;
-}
-
-.employee-table__role-edit:disabled:hover {
-  background: transparent;
 }
 
 .employee-table__role-edit:disabled .employee-table__role-name {
@@ -909,28 +902,18 @@
 
 
 .employee-table__role-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 
-.employee-table__role-name em {
-  padding: 2px 6px;
-  border-radius: var(--radius-pill);
-  background: var(--role-tint);
-  color: var(--role-accent);
-  font-size: 0.65rem;
-  font-style: normal;
-  font-weight: 750;
-}
-
-
-.employee-table__role-edit small,
-.employee-table__role-edit > span:last-child {
+.employee-table__role-user-count {
+  flex-shrink: 0;
   color: var(--color-muted);
   font-size: 0.78rem;
+  white-space: nowrap;
 }
 
 
@@ -973,6 +956,12 @@
   min-width: 120px;
   white-space: nowrap;
   overflow: visible;
+}
+
+.employee-table__role-unsaved {
+  margin-inline-end: auto;
+  color: var(--color-muted);
+  font-size: 0.78rem;
 }
 
 
@@ -1216,13 +1205,6 @@
 
   .employee-table__role-manager {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-
-  .employee-table__role-modal {
-    height: auto;
-    max-height: none;
-    overflow: hidden;
   }
 
 
@@ -3084,8 +3066,7 @@
 }
 
 
-/* ==== Roles tab: permission badges, delete/lock actions ==== */
-.employee-table__role-delete {
+.employee-table__role-actions-trigger {
   display: inline-grid;
   flex: 0 0 auto;
   place-items: center;
@@ -3103,34 +3084,53 @@
     color var(--motion-duration-fast) ease;
 }
 
-.employee-table__role-delete:hover {
-  border-color: rgba(220, 38, 38, 0.25);
-  background: rgba(254, 226, 226, 0.6);
-  color: var(--color-danger);
+.employee-table__role-actions-trigger:hover {
+  background: var(--color-surface);
+  color: var(--color-text);
 }
 
-.employee-table__role-delete:focus-visible {
-  border-color: var(--color-danger);
-  outline: none;
+.employee-table__role-actions-trigger:focus-visible {
+  outline: 2px solid var(--color-primary);
 }
 
-.employee-table__role-delete:disabled {
+.employee-table__role-actions-trigger:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.employee-table__role-delete:disabled:hover {
-  border-color: transparent;
-  background: transparent;
-  color: var(--color-muted);
+.employee-table__role-actions-menu {
+  position: fixed;
+  inset: var(--role-menu-top) max(8px, var(--role-menu-right)) auto auto;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-default);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
 }
 
-
-.employee-table__role-permissions {
+.employee-table__role-actions-menu > button,
+.employee-table__role-actions-menu > span {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
+
+.employee-table__role-actions-menu > button {
+  color: var(--color-danger);
+  cursor: pointer;
+}
+
+.employee-table__role-actions-menu > button:hover {
+  background: var(--color-danger-soft);
 }
 
 .employee-table__permission-badge {
@@ -3172,15 +3172,6 @@
 }
 
 
-.employee-table__role-permission-labels {
-  overflow: hidden;
-  color: var(--color-muted);
-  font-size: 0.72rem;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .employee-table__role-permissions-label {
   display: block;
   margin-bottom: 6px;
@@ -3201,30 +3192,26 @@
 .employee-table__permission-tree-container {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg, 10px);
-  background: var(--color-surface, #ffffff);
-  overflow: hidden;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  gap: 8px;
 }
 
 .employee-table__tree-status-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
+  gap: 8px;
   font-size: 0.76rem;
-  background: var(--color-surface-subtle, #f8fafc);
-  border-bottom: 1px solid var(--color-border, #e2e8f0);
 }
 
 .employee-table__tree-badge-total {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   color: #1e40af;
   font-weight: 600;
   font-size: 0.74rem;
+}
+
+.employee-table__tree-live-scope {
+  color: var(--color-muted);
 }
 
 .employee-table__tree-disabled-hint {
@@ -3236,7 +3223,11 @@
 .employee-table__tree-scroll-area {
   max-height: 520px;
   overflow-y: auto;
-  padding: 12px 14px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--color-surface, #ffffff);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   scrollbar-width: thin;
 }
 
@@ -3250,7 +3241,7 @@
 .employee-table__tree-root {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 4px;
 }
 
 .employee-table__tree-group-node {
@@ -3263,18 +3254,6 @@
 
 .employee-table__tree-group-node:hover {
   border-color: #cbd5e1;
-}
-
-.employee-table__tree-group-node--shop {
-  border-top: 3px solid #f59e0b;
-}
-
-.employee-table__tree-group-node--channels {
-  border-top: 3px solid #3b82f6;
-}
-
-.employee-table__tree-group-node--admin {
-  border-top: 3px solid #8b5cf6;
 }
 
 .employee-table__tree-row {
@@ -3405,25 +3384,6 @@
   min-width: 0;
 }
 
-.employee-table__tree-group-pill {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.employee-table__tree-group-pill--shop {
-  background: #f59e0b;
-}
-
-.employee-table__tree-group-pill--channels {
-  background: #3b82f6;
-}
-
-.employee-table__tree-group-pill--admin {
-  background: #8b5cf6;
-}
-
 .employee-table__tree-title {
   font-size: 0.82rem;
   color: var(--color-text, #0f172a);
@@ -3450,21 +3410,6 @@
   min-width: 0;
 }
 
-.employee-table__tree-leaf-type-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.employee-table__tree-leaf-type-dot.is-view {
-  background: #10b981;
-}
-
-.employee-table__tree-leaf-type-dot.is-action {
-  background: #8b5cf6;
-}
-
 .employee-table__tree-leaf-title {
   font-size: 0.77rem;
   color: #334155;
@@ -3487,30 +3432,9 @@
   text-transform: uppercase;
   letter-spacing: 0.02em;
   flex-shrink: 0;
-}
-
-.employee-table__tree-leaf-type-badge.is-view {
-  background: #ecfdf5;
-  color: #047857;
-  border: 1px solid #d1fae5;
-}
-
-.employee-table__tree-leaf-type-badge.is-action {
   background: #f5f3ff;
   color: #6d28d9;
   border: 1px solid #ede9fe;
-}
-
-.employee-table__tree-leaf-key {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.67rem;
-  color: #94a3b8;
-  margin-left: auto;
-  padding: 1px 5px;
-  background: rgba(15, 23, 42, 0.04);
-  border-radius: 4px;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
 .employee-table__tree-count-badge {

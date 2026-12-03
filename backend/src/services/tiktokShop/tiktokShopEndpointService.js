@@ -59,6 +59,7 @@ const {
 } = require('../tiktokCreatorContactHistoryService');
 const { productView, skuView, upsertShopProducts } = require('../shopProductCatalogService');
 const { getOrSetCache } = require('../../lib/redis');
+const { getLiveMarketScope, normalizeLiveMarket } = require('../../lib/permissions');
 
 const affiliateCacheTtlValue = Number(process.env.TIKTOK_SELLER_AFFILIATE_CACHE_TTL_MS ?? 120000);
 const affiliateCacheTtlMs = affiliateCacheTtlValue === 0
@@ -799,7 +800,7 @@ const listShopConnections = async (_req, res) => {
   } catch (error) { res.status(500).json({ message: error.message }); }
 };
 
-const listShops = async (_req, res) => {
+const sendShopInventory = async (res, markets = null) => {
   try {
     const { TikTokApp } = require('../../models');
     const [shops, avatarIndex, activeApps] = await Promise.all([
@@ -810,7 +811,8 @@ const listShops = async (_req, res) => {
       getChannelAvatarIndex(),
       TikTokApp ? TikTokApp.findAll({ where: { is_active: true } }).catch(() => []) : [],
     ]);
-    res.json(shops.map((shop) => {
+    const visibleShops = markets === null ? shops : shops.filter((shop) => markets.includes(normalizeLiveMarket(shop.region)));
+    res.json(visibleShops.map((shop) => {
       const value = addMatchingChannelAvatar(shop, avatarIndex);
       return {
         ...value,
@@ -820,6 +822,9 @@ const listShops = async (_req, res) => {
     }));
   } catch (error) { res.status(500).json({ message: error.message }); }
 };
+
+const listShops = (_req, res) => sendShopInventory(res);
+const listLiveShops = (req, res) => sendShopInventory(res, getLiveMarketScope(req.session));
 
 const listLiveChannels = async (_req, res) => {
   try {
@@ -2803,7 +2808,7 @@ const getExchangeRates = async (_req, res) => {
 };
 
 const service = {
-  startShopOauth, handleShopOauthCallback, listShopConnections, listShops, updateShopAvatarChannel,
+  startShopOauth, handleShopOauthCallback, listShopConnections, listShops, listLiveShops, updateShopAvatarChannel,
   getShopAnalytics, getShopLiveAnalytics, listLiveChannels, syncShopAnalytics, disconnectShopAuthorization, disconnectShop,
   listShopVideoPerformance, listShopLivePerformance, getShopVideoThumbnail,
   listOpenCollaborations, listCreatorInvitations, listAffiliateOrders, exportAffiliateOrders, listAffiliateOrderOverview, showOpenCollaborationSettings,

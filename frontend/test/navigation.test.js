@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { protectedRouteCards, redirectRoutes, sidebarSections, topNavItems } from '../src/routes/navigation.js';
-import { PERMISSION_GROUPS } from '../src/lib/permissions.js';
-import { hasPermission } from '../src/lib/session.js';
+import { LIVE_ACCESS_PERMISSION, liveMarketPermission, PERMISSION_GROUPS } from '../src/lib/permissions.js';
+import { getLiveMarketScope, hasPermission } from '../src/lib/session.js';
 
 test('video library and performance share one sidebar page with a legacy redirect', () => {
   const shopItems = sidebarSections
@@ -44,16 +44,23 @@ test('live page is present in sidebar while preserving route and legacy redirect
   const liveRoute = protectedRouteCards.find((route) => route.path === '/shop/live');
   const liveRolePermission = PERMISSION_GROUPS.find(({ key }) => key === 'shop').items.find(({ key }) => key === 'live');
   const liveOnly = { user: { role: 'member', permissions: ['shop.live.view'] } };
+  const malaysiaOnly = { user: { role: 'member', permissions: [liveMarketPermission('MY')] } };
   const analyticsOnly = { user: { role: 'member', permissions: ['shop.analytics.view'] } };
   assert.deepEqual(liveLink, {
     to: '/shop/live',
     labelKey: 'navigation.live',
-    permission: 'shop.live.view',
+    permission: LIVE_ACCESS_PERMISSION,
   });
   assert.deepEqual(liveRolePermission.permissions.map(({ key }) => key), ['shop.live.view']);
   assert.equal(hasPermission(liveOnly, topNavItems[0].permission), true);
   assert.equal(hasPermission(liveOnly, shopSection.permission), true);
   assert.equal(hasPermission(liveOnly, liveRoute.permission), true);
+  assert.equal(hasPermission(malaysiaOnly, topNavItems[0].permission), true);
+  assert.equal(hasPermission(malaysiaOnly, shopSection.permission), true);
+  assert.equal(hasPermission(malaysiaOnly, liveRoute.permission), true);
+  assert.equal(hasPermission(malaysiaOnly, 'shop.live.view'), false);
+  assert.deepEqual(getLiveMarketScope(malaysiaOnly), ['MY']);
+  assert.equal(getLiveMarketScope(liveOnly), null);
   assert.equal(hasPermission(analyticsOnly, liveRoute.permission), false);
   assert.equal(hasPermission(liveOnly, 'shop.analytics.view'), false);
   assert.deepEqual(

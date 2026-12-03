@@ -1,8 +1,25 @@
+export const LIVE_VIEW_PERMISSION = 'shop.live.view';
+export const LIVE_ACCESS_PERMISSION = 'shop.live.access';
+const LIVE_MARKET_PERMISSION_PREFIX = `${LIVE_VIEW_PERMISSION}.region.`;
+
+export const normalizeLiveMarket = (region) => {
+  const code = String(region || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : 'unknown';
+};
+
+export const liveMarketPermission = (market) => `${LIVE_MARKET_PERMISSION_PREFIX}${market}`;
+
+export const liveMarketFromPermission = (permission) => {
+  if (typeof permission !== 'string' || !permission.startsWith(LIVE_MARKET_PERMISSION_PREFIX)) return null;
+  const market = permission.slice(LIVE_MARKET_PERMISSION_PREFIX.length);
+  return /^(?:[A-Z]{2}|unknown)$/.test(market) ? market : null;
+};
+
 export const PERMISSION_GROUPS = [
   {
     key: 'shop', labelKey: 'rolePermissions.shop', items: [
       { key: 'analytics', labelKey: 'rolePermissions.analytics', permissions: [{ key: 'shop.analytics.view', labelKey: 'rolePermissions.view' }] },
-      { key: 'live', labelKey: 'rolePermissions.live', permissions: [{ key: 'shop.live.view', labelKey: 'rolePermissions.view' }] },
+      { key: 'live', labelKey: 'rolePermissions.live', permissions: [{ key: LIVE_VIEW_PERMISSION, labelKey: 'rolePermissions.liveAllMarkets' }] },
       { key: 'videos', labelKey: 'rolePermissions.videos', permissions: [
         { key: 'shop.videos.library.view', labelKey: 'rolePermissions.videoLibrary' },
         { key: 'shop.videos.performance.view', labelKey: 'rolePermissions.videoPerformance' },

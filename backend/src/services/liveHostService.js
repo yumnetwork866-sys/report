@@ -16,9 +16,11 @@ const createLiveHostService = (db = sequelize) => ({
         ORDER BY LOWER(u.name), u.id`) };
     }
     if (action === 'list') {
+      if (query.shop_ids && !query.shop_ids.length) return { body: [] };
       return { body: await select(`SELECT h.shop_id, h.session_id, u.id, u.name, u.email, u.avatar_url
         FROM live_session_hosts h LEFT JOIN users u ON u.id = h.user_id
-        WHERE (:shopId::int IS NULL OR h.shop_id = :shopId)`, { shopId: query.shop_id || null }) };
+        WHERE ${query.shop_ids ? 'h.shop_id IN (:shopIds)' : '(:shopId::int IS NULL OR h.shop_id = :shopId)'}`,
+      query.shop_ids ? { shopIds: query.shop_ids } : { shopId: query.shop_id || null }) };
     }
     if (action !== 'save') throw new Error('Unknown Live Host action');
     const shopId = Number(params.shopId);

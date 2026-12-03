@@ -201,6 +201,10 @@
     "users": "Manage users"
   },
   "rolePermissions": {
+    "allMarkets": "All markets",
+    "write": "Write",
+    "liveAllMarkets": "View all markets",
+    "liveMarketsLoadError": "Could not load LIVE markets.",
     "shop": "TikTok Shop", "channels": "TikTok Channel", "administration": "System administration",
     "analytics": "Shop Analytics", "live": "LIVE", "videos": "Videos", "affiliate": "Affiliate", "orders": "Orders", "bookings": "Bookings",
     "dashboard": "Overview", "reports": "Reports", "manageChannels": "Manage channels", "manageShops": "Manage Shops",
@@ -433,6 +437,9 @@
     "reassignAllSuccess": "Successfully reassigned bookings.",
     "reassignConfirm": "Reassign all {{count}} bookings to the selected staff?",
     "addRole": "Create role",
+    "roleActions": "Actions for {{name}}",
+    "roleUnsaved": "Unsaved changes",
+    "selectRoleToEdit": "Select a role to edit",
     "noRolePermissions": "No permissions assigned",
     "systemRoleLocked": "System roles cannot be deleted",
     "rolePermissions": "Permissions",

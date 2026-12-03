@@ -74,6 +74,10 @@ export function fetchLiveChannels(signal) {
   return apiRequest('/tiktok-shop/live-channels', { signal });
 }
 
+export function fetchLiveShops(signal) {
+  return apiRequest('/tiktok-shop/live-shops', { signal });
+}
+
 export function fetchLiveHosts(shopId, signal) {
   const params = new URLSearchParams();
   if (shopId && shopId !== 'all') params.set('shop_id', shopId);
@@ -212,6 +216,10 @@ export function unassignUserBookings(userId, { bookingIds, targetStaffId } = {})
 
 export function fetchRoles(signal) {
   return apiRequest('/roles', { signal });
+}
+
+export function fetchRoleLiveMarkets(signal) {
+  return apiRequest('/roles/live-markets', { signal });
 }
 
 export function fetchContentTeams(signal) {

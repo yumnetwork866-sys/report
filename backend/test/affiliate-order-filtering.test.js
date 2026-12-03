@@ -3,6 +3,7 @@ const test = require('node:test');
 const { Op } = require('sequelize');
 
 const { mockModule } = require('./helpers/mockModule');
+const { normalizePermissions } = require('../src/lib/permissions');
 
 test('the LIVE permission scopes analytics and order data to the LIVE page', async (t) => {
   const captured = {};
@@ -22,7 +23,9 @@ test('the LIVE permission scopes analytics and order data to the LIVE page', asy
       captured.channelQuery = options;
       return [{ username: 'shop.internal', display_name: 'Internal channel' }];
     },
-    findShopById: async () => ({ id: 9 }),
+    findShopById: async () => ({ id: 9, region: 'VN' }),
+    findShops: async () => [{ id: 9, region: 'VN' }, { id: 10, region: 'MY' }],
+    findShopsWithAuthorization: async () => [{ id: 9, region: 'VN' }, { id: 10, region: ' my ' }],
     findShopAnalytics: async ({ where }) => {
       captured.analyticsQuery = where;
       if (typeof where.start_date === 'string') return [];
@@ -50,6 +53,9 @@ test('the LIVE permission scopes analytics and order data to the LIVE page', asy
         { order_id: 'pending', raw_data: { order_status: 'DELIVERED' } },
       ] };
     },
+  }));
+  t.after(mockModule(require.resolve('../src/services/liveHostService'), {
+    execute: async (_action, { query }) => ({ body: query.shop_ids }),
   }));
   const routePath = require.resolve('../src/routes/tiktokShopRoutes');
   const controllerPath = require.resolve('../src/controllers/tiktokShopController');
@@ -81,6 +87,16 @@ test('the LIVE permission scopes analytics and order data to the LIVE page', asy
   assert.equal((await request('affiliate/orders', livePermission)).status, 403);
   assert.equal((await request('analytics', livePermission)).status, 403);
   assert.equal((await request('live-orders', 'shop.analytics.view')).status, 403);
+
+  const [vietnam, malaysia] = ['shop.live.view.region.VN', 'shop.live.view.region.MY'];
+  assert.deepEqual(normalizePermissions([vietnam, 'shop.live.view.region.*', malaysia]), [vietnam, malaysia]);
+  assert.equal((await request('live-analytics', malaysia)).status, 403);
+  assert.equal((await request('live-orders', malaysia)).status, 403);
+  assert.equal((await request('live-performance', malaysia)).status, 403);
+  assert.equal((await request('/live-hosts', malaysia, { shop_id: 9 })).status, 403);
+  assert.deepEqual((await request('/live-hosts', malaysia)).body, [10]);
+  assert.deepEqual((await request('/live-shops', malaysia)).body.map(({ id }) => id), [10]);
+  assert.equal((await request('live-orders', vietnam)).status, 200);
 
   const orders = await request('live-orders', livePermission, {
     source: 'api', finance_source: 'api', content_type: 'VIDEO', page_size: '25', page_token: '5',

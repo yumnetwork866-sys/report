@@ -1,4 +1,4 @@
-import { expandLegacyPermissions } from './permissions.js';
+import { expandLegacyPermissions, LIVE_ACCESS_PERMISSION, LIVE_VIEW_PERMISSION, liveMarketFromPermission } from './permissions.js';
 
 const SESSION_STORAGE_KEY = 'content_report_session';
 const SESSION_CHANGE_EVENT = 'content-report-session-change';
@@ -171,11 +171,21 @@ export function getSessionPermissions(session) {
   return Array.isArray(session?.user?.permissions) ? session.user.permissions : [];
 }
 
+export function getLiveMarketScope(session) {
+  const permissions = expandLegacyPermissions(getSessionPermissions(session));
+  if (isAdminSession(session) || permissions.includes(LIVE_VIEW_PERMISSION)) return null;
+  return [...new Set(permissions.map(liveMarketFromPermission).filter(Boolean))];
+}
+
 export function hasPermission(session, permission) {
   if (!session) return false;
   if (!permission) return true;
   if (isAdminSession(session)) return true;
   if (Array.isArray(permission)) return permission.some((key) => hasPermission(session, key));
+  if (permission === LIVE_ACCESS_PERMISSION) {
+    const markets = getLiveMarketScope(session);
+    return markets === null || markets.length > 0;
+  }
   return expandLegacyPermissions(getSessionPermissions(session)).includes(permission);
 }
 

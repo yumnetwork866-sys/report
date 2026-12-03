@@ -201,6 +201,10 @@
     "users": "Quản lý người dùng"
   },
   "rolePermissions": {
+    "allMarkets": "Tất cả thị trường",
+    "write": "Ghi",
+    "liveAllMarkets": "Xem tất cả thị trường",
+    "liveMarketsLoadError": "Không tải được danh sách thị trường LIVE.",
     "shop": "TikTok Shop", "channels": "TikTok Channel", "administration": "Quản trị hệ thống",
     "analytics": "Shop Analytics", "live": "LIVE", "videos": "Video", "affiliate": "Tiếp thị liên kết", "orders": "Đơn hàng", "bookings": "Booking",
     "dashboard": "Tổng quan", "reports": "Báo cáo", "manageChannels": "Quản lý kênh", "manageShops": "Quản lý Shop",
@@ -428,6 +432,9 @@
     "reassignAllSuccess": "Đã chuyển giao booking thành công.",
     "reassignConfirm": "Chuyển giao toàn bộ {{count}} booking sang nhân sự đã chọn?",
     "addRole": "Tạo vai trò",
+    "roleActions": "Thao tác cho vai trò {{name}}",
+    "roleUnsaved": "Có thay đổi chưa lưu",
+    "selectRoleToEdit": "Chọn vai trò để chỉnh sửa",
     "noRolePermissions": "Chưa cấp quyền",
     "systemRoleLocked": "Vai trò hệ thống không thể xóa",
     "rolePermissions": "Quyền truy cập",

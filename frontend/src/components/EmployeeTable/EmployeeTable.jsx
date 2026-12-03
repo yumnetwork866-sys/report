@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   Check,
   CheckCheck,
   ChevronDown,
   ChevronsUpDown,
   ChevronUp,
+  Ellipsis,
   LoaderCircle,
   Lock,
   Pencil,
@@ -20,9 +22,8 @@ import Pagination from '../Pagination';
 import { hasPermission } from '../../lib/session';
 import { useSession } from '../../lib/useSession';
 import { EmployeeOverlays } from './components/EmployeeOverlays';
-import { RolePermissionTree } from './components/RolePermissionTree';
+import { RoleEditor, RoleForm } from './components/RoleEditor';
 import { useEmployeeManagement } from './hooks/useEmployeeManagement';
-import { createRoleKey } from './utils/employeeUtils';
 import '../../styles/pages/admin.css';
 
 const normalizeHashtags = (values) => [...new Map(
@@ -142,9 +143,9 @@ const HashtagEditor = ({ suggestions, user, onSave, status, disabled = false, t 
 };
 
 const EmployeeTable = ({ heroSubtitle }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     activeFilters,
-    activeTab,
     addAttributionRow,
     allPageSelected,
     attributionStatus,
@@ -152,10 +153,13 @@ const EmployeeTable = ({ heroSubtitle }) => {
     bulkBusy,
     bulkChangeRole,
     closeEditor,
+    closeRoleCreate,
     closeTeamEditor,
     confirm,
     confirmBulkDelete,
     confirmPending,
+    createRoleError,
+    createRoleForm,
     currentPage,
     deletingId,
     editRole,
@@ -180,10 +184,12 @@ const EmployeeTable = ({ heroSubtitle }) => {
     handleToggleActive,
     isAdmin,
     isEditorOpen,
+    isRoleCreateOpen,
     isTeamEditorOpen,
     loading,
     openCreateModal,
     openEditModal,
+    openRoleCreate,
     openTeamCreate,
     pageRows,
     pageSize,
@@ -193,6 +199,7 @@ const EmployeeTable = ({ heroSubtitle }) => {
     roleError,
     roleFilter,
     roleForm,
+    roleHasChanges,
     roleOptions,
     roleSaving,
     roles,
@@ -200,8 +207,8 @@ const EmployeeTable = ({ heroSubtitle }) => {
     saving,
     selectAllRef,
     selectedIds,
-    setActiveTab,
     setConfirm,
+    setCreateRoleForm,
     setCurrentPage,
     setPageSize,
     setQueryInput,
@@ -236,12 +243,8 @@ const EmployeeTable = ({ heroSubtitle }) => {
     { key: 'teams', label: 'Team', count: teams.length, permission: 'admin.teams.manage' },
     { key: 'roles', label: 'Vai trò', count: roles.length, permission: 'admin.roles.manage' },
   ].filter((tab) => hasPermission(session, tab.permission));
-
-  useEffect(() => {
-    if (managementTabs.length && !managementTabs.some((tab) => tab.key === activeTab)) {
-      setActiveTab(managementTabs[0].key);
-    }
-  }, [activeTab, managementTabs, setActiveTab]);
+  const requestedTab = searchParams.get('tab');
+  const activeTab = managementTabs.find((tab) => tab.key === requestedTab)?.key ?? managementTabs[0]?.key;
   const [teamQuery, setTeamQuery] = useState('');
   const [teamSort, setTeamSort] = useState('name-asc');
   const [teamScope, setTeamScope] = useState('all');
@@ -290,7 +293,13 @@ const EmployeeTable = ({ heroSubtitle }) => {
             type="button"
             key={tab.key}
             onClick={() => {
-              setActiveTab(tab.key);
+              if (requestedTab !== tab.key) {
+                setSearchParams((current) => {
+                  const next = new URLSearchParams(current);
+                  next.set('tab', tab.key);
+                  return next;
+                }, { replace: true, preventScrollReset: true });
+              }
               setSelectedIds(new Set());
               setCurrentPage(1);
             }}
@@ -825,10 +834,10 @@ const EmployeeTable = ({ heroSubtitle }) => {
             <div>
               <h2 id="role-manager-title" className="section-card__title">{t('users.manageRoles')}</h2>
             </div>
-            <button className="button button--small" type="button" onClick={resetRoleForm}>{t('users.addRole')}</button>
+            <button className="button button--small" type="button" onClick={openRoleCreate} disabled={roleSaving} aria-haspopup="dialog">{t('users.addRole')}</button>
           </div>
 
-          {roleError ? <div className="employee-table__inline-error empty-state empty-state--compact">{roleError}</div> : null}
+          {roleError ? <div className="employee-table__inline-error empty-state empty-state--compact" role="alert">{roleError}</div> : null}
 
           <div className="employee-table__management-layout">
             <section className="employee-table__role-list-panel">
@@ -840,42 +849,50 @@ const EmployeeTable = ({ heroSubtitle }) => {
                         type="button"
                         className="employee-table__role-edit"
                         onClick={() => editRole(role)}
-                        disabled={role.is_system}
+                        disabled={role.is_system || roleSaving}
+                        aria-pressed={editingRoleKey === role.key}
                         aria-label={role.is_system ? t('users.systemRoleNotEditable') : `Sửa vai trò ${role.label}`}
                         title={role.is_system ? t('users.systemRoleNotEditable') : undefined}
                       >
-                        <span>
-                          <span className="employee-table__role-name">
-                            <strong>{role.label}</strong>
-
-                          </span>
-                          {role.is_system ? null : role.permissions?.length ? (
-                            <span className="employee-table__role-permissions">
-                              <span className="employee-table__role-permission-labels">{t('rolePermissions.selectedCount', { count: role.permissions.length })}</span>
-                            </span>
-                          ) : (
-                            <span className="employee-table__role-permissions">
-                              <span className="employee-table__role-permission-labels">{t('users.noRolePermissions')}</span>
-                            </span>
-                          )}
-                        </span>
-                        <span>{t('users.userCount', { count: role.user_count || 0 })}</span>
+                        <strong className="employee-table__role-name">{role.label}</strong>
+                        <span className="employee-table__role-user-count">{t('users.userCount', { count: role.user_count || 0 })}</span>
                       </button>
                       {role.is_system ? (
                         <span className="employee-table__role-lock" title={t('users.systemRoleLocked')} aria-label={t('users.systemRoleLocked')}>
                           <Lock size={14} aria-hidden="true" />
                         </span>
                       ) : isAdmin ? (
-                        <button
-                          className="employee-table__role-delete"
-                          type="button"
-                          onClick={() => handleDeleteRole(role)}
-                          disabled={(role.user_count || 0) > 0}
-                          aria-label={(role.user_count || 0) > 0 ? t('users.roleInUse', { count: role.user_count }) : `Xóa vai trò ${role.label}`}
-                          title={(role.user_count || 0) > 0 ? t('users.roleInUse', { count: role.user_count }) : t('users.delete')}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                        </button>
+                        <>
+                          <button
+                            className="employee-table__role-actions-trigger"
+                            type="button"
+                            popoverTarget={`role-actions-${role.key}`}
+                            disabled={roleSaving}
+                            aria-label={t('users.roleActions', { name: role.label })}
+                            onClick={(event) => {
+                              const anchor = event.currentTarget.getBoundingClientRect();
+                              const menu = document.getElementById(`role-actions-${role.key}`);
+                              const top = anchor.bottom + 56 > window.innerHeight ? anchor.top - 48 : anchor.bottom + 4;
+                              menu.style.setProperty('--role-menu-top', `${top}px`);
+                              menu.style.setProperty('--role-menu-right', `${window.innerWidth - anchor.right}px`);
+                            }}
+                          >
+                            <Ellipsis size={17} aria-hidden="true" />
+                          </button>
+                          <div className="employee-table__role-actions-menu" id={`role-actions-${role.key}`} popover="auto">
+                            {role.user_count > 0 ? (
+                              <span>{t('users.roleInUse', { count: role.user_count })}</span>
+                            ) : (
+                              <button type="button" onClick={(event) => {
+                                event.currentTarget.closest('[popover]').hidePopover();
+                                handleDeleteRole(role);
+                              }}>
+                                <Trash2 size={14} aria-hidden="true" />
+                                {t('users.delete')}
+                              </button>
+                            )}
+                          </div>
+                        </>
                       ) : null}
                     </div>
                   ))}
@@ -883,39 +900,34 @@ const EmployeeTable = ({ heroSubtitle }) => {
               ) : <div className="empty-state empty-state--compact">Chưa có vai trò nào.</div>}
             </section>
 
-            <form className="employee-table__role-form" onSubmit={handleRoleSubmit}>
-              <div className="field">
-                <label htmlFor="role-label">{t('users.roleName')}</label>
-                <input
-                  id="role-label"
-                  value={roleForm.label}
-                  required
-                  onChange={(event) => setRoleForm((current) => ({
-                    ...current,
-                    label: event.target.value,
-                    key: editingRoleKey ? current.key : createRoleKey(event.target.value),
-                  }))}
-                  placeholder={t('users.rolePlaceholder')}
-                />
-              </div>
-              <div className="field">
-                <RolePermissionTree
-                  permissions={roleForm.permissions}
-                  disabled={roleForm.isSystem}
-                  onChange={(nextPermissions) => setRoleForm((current) => ({
-                    ...current,
-                    permissions: nextPermissions,
-                  }))}
-                  onTogglePermission={toggleRolePermission}
-                  t={t}
-                />
-              </div>
-              <div className="actions">
-                {editingRoleKey ? <button className="button button--ghost" type="button" onClick={resetRoleForm}>{t('users.cancelEdit')}</button> : null}
-                <button className="button" type="submit" disabled={roleSaving}>{roleSaving ? t('users.saving') : (editingRoleKey ? t('users.save') : t('users.createRole'))}</button>
-              </div>
-            </form>
+            {editingRoleKey ? (
+              <RoleForm
+                form={roleForm}
+                setForm={setRoleForm}
+                saving={roleSaving}
+                hasChanges={roleHasChanges}
+                onClose={resetRoleForm}
+                onSubmit={handleRoleSubmit}
+                onTogglePermission={toggleRolePermission}
+                t={t}
+              />
+            ) : (
+              <div className="employee-table__role-empty empty-state">{t('users.selectRoleToEdit')}</div>
+            )}
           </div>
+
+          {isRoleCreateOpen ? (
+            <RoleEditor
+              form={createRoleForm}
+              setForm={setCreateRoleForm}
+              error={createRoleError}
+              saving={roleSaving}
+              onClose={closeRoleCreate}
+              onSubmit={(event) => handleRoleSubmit(event, { creating: true })}
+              onTogglePermission={(key, checked) => toggleRolePermission(key, checked, { creating: true })}
+              t={t}
+            />
+          ) : null}
         </section>
       ) : null}
 

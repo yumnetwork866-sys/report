@@ -1,3 +1,4 @@
+import { LIVE_ACCESS_PERMISSION } from '../lib/permissions.js';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Link2, LoaderCircle, Settings } from 'lucide-react';
@@ -208,7 +209,7 @@ const Header = () => {
   const topNavTarget = (item) => {
     if (item.to === '/shop/analytics'
       && !hasPermission(session, 'shop.analytics.view')
-      && hasPermission(session, 'shop.live.view')) return '/shop/live';
+      && hasPermission(session, LIVE_ACCESS_PERMISSION)) return '/shop/live';
     return hasPermission(session, item.permission) ? item.to : item.fallbackTo || item.to;
   };
   const isTopNavActive = (to) => {

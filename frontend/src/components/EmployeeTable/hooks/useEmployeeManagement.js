@@ -26,6 +26,8 @@ import {
 } from '../constants';
 import { createInitialForm } from '../utils/employeeUtils';
 
+const emptyRoleForm = () => ({ key: '', label: '', description: '', permissions: [], isSystem: false });
+
 export const useEmployeeManagement = () => {
   const { t } = useI18n();
   const session = useSession();
@@ -36,7 +38,6 @@ export const useEmployeeManagement = () => {
   const [form, setForm] = useState(initialForm);
   const [editingUser, setEditingUser] = useState(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('users');
   const [teamForm, setTeamForm] = useState({ name: '' });
   const [editingTeamId, setEditingTeamId] = useState(null);
   const [isTeamEditorOpen, setIsTeamEditorOpen] = useState(false);
@@ -44,10 +45,13 @@ export const useEmployeeManagement = () => {
   const [teamSaveStatus, setTeamSaveStatus] = useState('idle');
   const teamSaveStatusTimer = useRef(null);
   const [teamError, setTeamError] = useState('');
-  const [roleForm, setRoleForm] = useState({ key: '', label: '', description: '', permissions: [], isSystem: false });
+  const [roleForm, setRoleForm] = useState(emptyRoleForm);
+  const [createRoleForm, setCreateRoleForm] = useState(emptyRoleForm);
   const [editingRoleKey, setEditingRoleKey] = useState(null);
+  const [isRoleCreateOpen, setIsRoleCreateOpen] = useState(false);
   const [roleSaving, setRoleSaving] = useState(false);
   const [roleError, setRoleError] = useState('');
+  const [createRoleError, setCreateRoleError] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [roleFilter, setRoleFilter] = useState('all');
   const [teamFilter, setTeamFilter] = useState('all');
@@ -87,6 +91,13 @@ export const useEmployeeManagement = () => {
   
   const roleOptions = roles.map((role) => role.key);
   const getRoleLabel = (key) => roles.find((role) => role.key === key)?.label || key;
+  const savedRole = roles.find((role) => role.key === editingRoleKey);
+  const savedRolePermissions = savedRole?.permissions || [];
+  const roleHasChanges = Boolean(savedRole && (
+    savedRole.label !== roleForm.label.trim()
+    || savedRolePermissions.length !== roleForm.permissions.length
+    || roleForm.permissions.some((permission) => !savedRolePermissions.includes(permission))
+  ));
   
   useEffect(() => {
     const controller = new AbortController();
@@ -360,8 +371,19 @@ export const useEmployeeManagement = () => {
   
   const resetRoleForm = () => {
     setEditingRoleKey(null);
-    setRoleForm({ key: '', label: '', description: '', permissions: [], isSystem: false });
+    setRoleForm(emptyRoleForm());
     setRoleError('');
+  };
+
+  const openRoleCreate = () => {
+    setCreateRoleForm(emptyRoleForm());
+    setCreateRoleError('');
+    setIsRoleCreateOpen(true);
+  };
+
+  const closeRoleCreate = () => {
+    if (roleSaving) return;
+    setIsRoleCreateOpen(false);
   };
   
   const closeTeamEditor = () => {
@@ -438,6 +460,7 @@ export const useEmployeeManagement = () => {
   };
   
   const editRole = (role) => {
+    if (editingRoleKey === role.key) return;
     setEditingRoleKey(role.key);
     setRoleForm({
       key: role.key,
@@ -449,8 +472,8 @@ export const useEmployeeManagement = () => {
     setRoleError('');
   };
   
-  const toggleRolePermission = (key, checked) => {
-    if (roleForm.isSystem) return;
+  const toggleRolePermission = (key, checked, { creating = false } = {}) => {
+    const setDraft = creating ? setCreateRoleForm : setRoleForm;
     const requiredView = {
       'shop.affiliate.invite': 'shop.affiliate.discovery.view',
       'shop.affiliate.message': 'shop.affiliate.discovery.view',
@@ -460,7 +483,8 @@ export const useEmployeeManagement = () => {
       'shop.affiliate.discovery.view': ['shop.affiliate.invite', 'shop.affiliate.message'],
       'shop.bookings.video.view': ['shop.bookings.manage'],
     }[key] || [];
-    setRoleForm((current) => {
+    setDraft((current) => {
+      if (current.isSystem) return current;
       const additions = requiredView ? [key, requiredView] : [key];
       return {
         ...current,
@@ -471,26 +495,38 @@ export const useEmployeeManagement = () => {
     });
   };
   
-  const handleRoleSubmit = async (event) => {
+  const handleRoleSubmit = async (event, { creating = false } = {}) => {
     event.preventDefault();
+    if (roleSaving || (!creating && (!editingRoleKey || !roleHasChanges))) return;
+    const draft = creating ? createRoleForm : roleForm;
+    const setDraftError = creating ? setCreateRoleError : setRoleError;
     try {
       setRoleSaving(true);
-      setRoleError('');
+      setDraftError('');
       const payload = {
-        label: roleForm.label.trim(),
-        description: roleForm.description.trim(),
-        permissions: roleForm.isSystem || editingRoleKey === 'admin'
+        label: draft.label.trim(),
+        description: draft.description.trim(),
+        permissions: draft.isSystem || (!creating && editingRoleKey === 'admin')
           ? [...ALL_PERMISSIONS]
-          : [...roleForm.permissions],
+          : [...draft.permissions],
       };
-      if (editingRoleKey) await updateRole(editingRoleKey, payload);
-      else await createRole({ ...payload, key: roleForm.key.trim().toLowerCase() });
-      setRoles(await fetchRoles());
-      resetRoleForm();
+      if (creating) await createRole({ ...payload, key: draft.key.trim().toLowerCase() });
+      else await updateRole(editingRoleKey, payload);
+      const updatedRoles = await fetchRoles();
+      setRoles(updatedRoles);
+      if (creating) setIsRoleCreateOpen(false);
+      else {
+        const updatedRole = updatedRoles.find((role) => role.key === editingRoleKey);
+        setRoleForm((current) => ({
+          ...current,
+          label: updatedRole?.label ?? payload.label,
+          permissions: updatedRole?.permissions ?? payload.permissions,
+        }));
+      }
       showToast(t('users.roleSavedToast'));
     } catch (err) {
       const message = err.message || t('users.roleSaveError');
-      setRoleError(message);
+      setDraftError(message);
       showToast(message, 'error');
     } finally {
       setRoleSaving(false);
@@ -783,7 +819,6 @@ export const useEmployeeManagement = () => {
 
   return {
     activeFilters,
-    activeTab,
     activeUsers,
     allPageSelected,
     attributionStatus,
@@ -793,10 +828,13 @@ export const useEmployeeManagement = () => {
     bulkChangeRole,
     closeBookingsDrawer,
     closeEditor,
+    closeRoleCreate,
     closeTeamEditor,
     confirm,
     confirmBulkDelete,
     confirmPending,
+    createRoleError,
+    createRoleForm,
     currentPage,
     deletingId,
     disabledUsers,
@@ -826,11 +864,13 @@ export const useEmployeeManagement = () => {
     handleUnassignSingleBooking,
     isAdmin,
     isEditorOpen,
+    isRoleCreateOpen,
     isTeamEditorOpen,
     loading,
     openBookingsDrawer,
     openCreateModal,
     openEditModal,
+    openRoleCreate,
     openTeamCreate,
     pageRows,
     pageSize,
@@ -840,6 +880,7 @@ export const useEmployeeManagement = () => {
     roleError,
     roleFilter,
     roleForm,
+    roleHasChanges,
     roleOptions,
     roleSaving,
     roles,
@@ -847,8 +888,8 @@ export const useEmployeeManagement = () => {
     saving,
     selectAllRef,
     selectedIds,
-    setActiveTab,
     setConfirm,
+    setCreateRoleForm,
     setCurrentPage,
     setPageSize,
     setQueryInput,

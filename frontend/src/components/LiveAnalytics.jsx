@@ -48,13 +48,15 @@ import {
   fetchLiveChannels,
   fetchLiveHostUsers,
   fetchLiveHosts,
+  fetchLiveShops,
   fetchLiveSessionAds,
   fetchTikTokShopLiveAnalytics,
   fetchTikTokShopLiveOrders,
   fetchTikTokShopLivePerformance,
 } from '../lib/api';
 import { useSession } from '../lib/useSession';
-import { hasPermission } from '../lib/session';
+import { getLiveMarketScope, hasPermission } from '../lib/session';
+import { normalizeLiveMarket } from '../lib/permissions';
 import AppAvatar from './AppAvatar';
 import LiveHostEditor from './LiveHostEditor';
 import SelectDropdown from './SelectDropdown';
@@ -105,10 +107,7 @@ import {
 const TOTAL_SERIES_ID = '__total__';
 const TOTAL_LINE_COLOR = '#0f172a';
 const LIVE_REPORT_SOURCES = ['analytics', 'hosts', 'ads', 'orders', 'performance'];
-const shopMarket = (shop) => {
-  const region = String(shop.region || '').trim().toUpperCase();
-  return /^[A-Z]{2}$/.test(region) ? region : 'unknown';
-};
+const shopMarket = (shop) => normalizeLiveMarket(shop.region);
 
 const fetchLiveRowsForSelection = async (fetchRows, shopId, market, signal) => {
   if (!market) return fetchRows(shopId, signal);
@@ -214,6 +213,8 @@ const LiveAnalytics = () => {
   const [hostAssignments, setHostAssignments] = useState({});
   const [availableUsers, setAvailableUsers] = useState([]);
   const appSession = useSession();
+  const marketScope = useMemo(() => getLiveMarketScope(appSession), [appSession]);
+  const fullLiveAccess = marketScope === null;
   const canEditHost = hasPermission(appSession, 'admin.shops.manage');
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [orderPage, setOrderPage] = useState(1);
@@ -227,7 +228,10 @@ const LiveAnalytics = () => {
   // Shop inventory
   const inventory = useShopInventory({
     allowAll: true,
+    loadShops: fetchLiveShops,
     loadChannels: fetchLiveChannels,
+    includeConnections: false,
+    inventoryKey: marketScope?.join(','),
     onError: setError,
     t,
   });
@@ -238,9 +242,13 @@ const LiveAnalytics = () => {
     missingAnalyticsScope,
     selectedShop: inventoryShop,
     selectedShopId: inventoryShopId,
-    shops: inventoryShops,
+    shops: loadedShops,
     tokenExpired,
   } = inventory;
+
+  const inventoryShops = useMemo(() => fullLiveAccess
+    ? loadedShops
+    : loadedShops.filter((shop) => marketScope.includes(shopMarket(shop))), [fullLiveAccess, loadedShops, marketScope]);
 
   const [marketId, setMarketId] = useState(null);
   const marketGroups = useMemo(() => {
@@ -273,9 +281,11 @@ const LiveAnalytics = () => {
     });
   }, [inventoryShops, locale, t]);
 
-  const selectedMarket = marketGroups.find((group) => group.selection.id === marketId);
-  const selectedShopId = selectedMarket ? 'all' : inventoryShopId;
-  const selectedShop = selectedMarket ? null : inventoryShop;
+  const visibleShop = inventoryShop && (fullLiveAccess || marketScope.includes(shopMarket(inventoryShop))) ? inventoryShop : null;
+  const selectedMarket = marketGroups.find((group) => group.selection.id === marketId)
+    || (!fullLiveAccess && !visibleShop ? marketGroups[0] : null);
+  const selectedShop = selectedMarket ? null : visibleShop;
+  const selectedShopId = selectedShop ? inventoryShopId : 'all';
   const shops = selectedMarket?.shops || inventoryShops;
   const reportSelection = useMemo(() => ({ selectedShopId, shops }), [selectedShopId, shops]);
   const [completedSources, setCompletedSources] = useState({});
@@ -1937,6 +1947,7 @@ const LiveAnalytics = () => {
         selectedShopId={selectedMarket?.selection.id || selectedShopId}
         shops={inventoryShops}
         marketGroups={marketGroups}
+        showAllShops={fullLiveAccess}
         startDate={startDate}
         t={t}
       />

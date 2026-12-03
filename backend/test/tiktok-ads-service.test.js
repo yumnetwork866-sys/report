@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createTikTokAdsService } = require('../src/services/tiktokAdsService');
+const { mockModule } = require('./helpers/mockModule');
 
 test('getAuthUrl generates valid TikTok Business OAuth URL', async () => {
   const service = createTikTokAdsService();
@@ -238,9 +239,11 @@ test('syncLiveSessionAds ignores non-GMV-Max Auction reports so daily campaign s
 
 test('getLiveSessionAds defaults to sync=false and reads directly from database without fetching', async () => {
   let fetchCalled = false;
+  const queries = [];
   const fakeFetch = async () => { fetchCalled = true; };
   const fakeDb = {
-    query: async (sql) => {
+    query: async (sql, options) => {
+      queries.push({ sql, ...options });
       if (sql.includes('SELECT shop_id, session_id, ads_cost')) {
         return [
           { shop_id: 1, session_id: 'live_1', ads_cost: 50.0, currency: 'USD' },
@@ -257,7 +260,43 @@ test('getLiveSessionAds defaults to sync=false and reads directly from database 
   const rows = await service.getLiveSessionAds(1);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].session_id, 'live_1');
+  await service.getLiveSessionAds(null, { shopIds: [1, 2] });
+  assert.match(queries[1].sql, /shop_id IN \(:shopIds\)/);
+  assert.deepEqual(queries[1].replacements, { shopIds: [1, 2] });
+  assert.deepEqual(await service.getLiveSessionAds(null, { shopIds: [] }), []);
+  assert.equal(queries.length, 2);
   assert.equal(fetchCalled, false);
+});
+
+test('regional LIVE roles can only read Ads for their shop IDs', async (t) => {
+  const sessionPath = require.resolve('../src/lib/session');
+  const routesPath = require.resolve('../src/routes/tiktokAdsRoutes');
+  const shops = [{ id: 1, region: 'MY' }, { id: 2, region: 'VN' }];
+  t.after(mockModule(sessionPath, { ...require(sessionPath), requireAdmin: (_req, _res, next) => next() }));
+  t.after(mockModule(require.resolve('../src/repositories/tiktokShopRepository'), {
+    findShopById: async (id) => shops.find((shop) => shop.id === id),
+    findShops: async () => shops,
+  }));
+  t.after(mockModule(require.resolve('../src/services/tiktokAdsService'), {
+    getLiveSessionAds: async (shopId, { shopIds }) => shopIds || (shopId ? [Number(shopId)] : [1, 2]),
+  }));
+  t.after(() => { delete require.cache[routesPath]; });
+  const router = require(routesPath);
+  const { route } = router.stack.find((layer) => layer.route?.path === '/live-sessions');
+  const request = (query) => new Promise((resolve, reject) => {
+    route.dispatch({
+      method: 'GET', query,
+      session: { role: 'member', permissions: ['shop.live.view.region.MY', 'shop.analytics.view'] },
+    }, {
+      statusCode: 200,
+      status(code) { this.statusCode = code; return this; },
+      json(body) { resolve({ status: this.statusCode, body }); },
+    }, (error) => reject(error || new Error('Route did not respond')));
+  });
+  assert.deepEqual(await request({}), { status: 200, body: [1] });
+  assert.deepEqual(await request({ shop_id: '1' }), { status: 200, body: [1] });
+  assert.equal((await request({ shop_id: '2' })).status, 403);
+  assert.equal((await request({ sync: 'true' })).status, 403);
 });
 
 test('getAuthorizations returns authorization rows and advertiser accounts', async () => {

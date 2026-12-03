@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
-  Shield,
 } from 'lucide-react';
-import { ALL_PERMISSIONS, PERMISSION_GROUPS } from '../../../lib/permissions';
+import { fetchRoleLiveMarkets } from '../../../lib/api';
+import { useLanguage } from '../../../lib/language';
+import { LIVE_VIEW_PERMISSION, liveMarketFromPermission, liveMarketPermission, PERMISSION_GROUPS } from '../../../lib/permissions';
 
 const DEPENDENT_VIEWS = {
   'shop.affiliate.invite': 'shop.affiliate.discovery.view',
@@ -44,14 +45,54 @@ const TreeCheckbox = ({ checked, indeterminate, disabled, onChange, id, title })
 
 export const RolePermissionTree = ({
   permissions = [],
+  idPrefix = 'tree',
   disabled = false,
   onChange,
   onTogglePermission,
   t,
 }) => {
-  const allGroupKeys = useMemo(() => PERMISSION_GROUPS.map((g) => g.key), []);
+  const language = useLanguage();
+  const [liveMarkets, setLiveMarkets] = useState([]);
+  const [liveMarketsError, setLiveMarketsError] = useState(false);
 
-  const [expandedGroups, setExpandedGroups] = useState(() => new Set(allGroupKeys));
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchRoleLiveMarkets(controller.signal)
+      .then((markets) => {
+        if (!controller.signal.aborted) setLiveMarkets(markets);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLiveMarketsError(true);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const regionNames = useMemo(() => new Intl.DisplayNames([language], { type: 'region' }), [language]);
+  const markets = [...new Set([...liveMarkets, ...permissions.map(liveMarketFromPermission).filter(Boolean)])]
+    .map((code) => ({
+      key: liveMarketPermission(code),
+      label: code === 'unknown' ? t('liveAnalytics.unknownMarket') : regionNames.of(code),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label, language));
+  const groups = PERMISSION_GROUPS.map((group) => group.key === 'shop' ? {
+    ...group,
+    items: group.items.map((item) => item.key === 'live' ? { ...item, permissions: [...item.permissions, ...markets] } : item),
+  } : group);
+  const fullLiveAccess = permissions.includes(LIVE_VIEW_PERMISSION);
+  const selectedMarkets = markets.filter(({ key }) => permissions.includes(key)).map(({ label }) => label);
+  const liveScope = fullLiveAccess ? t('rolePermissions.allMarkets') : selectedMarkets.join(', ');
+  const includesPermission = (key) => permissions.includes(key) || (fullLiveAccess && Boolean(liveMarketFromPermission(key)));
+  const togglePermission = (key, checked) => {
+    if (checked && key === LIVE_VIEW_PERMISSION) {
+      onChange?.([...permissions.filter((permission) => !liveMarketFromPermission(permission)), key]);
+    } else if (checked && liveMarketFromPermission(key)) {
+      onChange?.([...permissions.filter((permission) => permission !== LIVE_VIEW_PERMISSION), key]);
+    } else {
+      onTogglePermission?.(key, checked);
+    }
+  };
+
+  const [expandedGroups, setExpandedGroups] = useState(() => new Set());
   const [expandedPages, setExpandedPages] = useState(() => new Set());
 
   const toggleGroupExpand = (groupKey) => {
@@ -77,7 +118,8 @@ export const RolePermissionTree = ({
     if (disabled || !onChange) return;
     const groupKeys = group.items.flatMap((item) => item.permissions.map((p) => p.key));
     if (checked) {
-      const next = new Set([...permissions, ...groupKeys]);
+      const includeAllMarkets = groupKeys.includes(LIVE_VIEW_PERMISSION);
+      const next = new Set([...permissions, ...groupKeys].filter((key) => !includeAllMarkets || !liveMarketFromPermission(key)));
       groupKeys.forEach((key) => {
         if (DEPENDENT_VIEWS[key]) next.add(DEPENDENT_VIEWS[key]);
       });
@@ -96,7 +138,8 @@ export const RolePermissionTree = ({
     if (disabled || !onChange) return;
     const itemKeys = item.permissions.map((p) => p.key);
     if (checked) {
-      const next = new Set([...permissions, ...itemKeys]);
+      const includeAllMarkets = itemKeys.includes(LIVE_VIEW_PERMISSION);
+      const next = new Set([...permissions, ...itemKeys].filter((key) => !includeAllMarkets || !liveMarketFromPermission(key)));
       itemKeys.forEach((key) => {
         if (DEPENDENT_VIEWS[key]) next.add(DEPENDENT_VIEWS[key]);
       });
@@ -110,18 +153,50 @@ export const RolePermissionTree = ({
     }
   };
 
-  const totalSelectedCount = permissions.length;
-  const totalCount = ALL_PERMISSIONS.length;
+  const allKeys = groups.flatMap((group) => group.items.flatMap((item) => item.permissions.map(({ key }) => key)));
+  const totalSelectedCount = allKeys.filter(includesPermission).length;
+  const totalCount = allKeys.length;
+
+  const renderPermission = (permission) => {
+    const { key, label, labelKey } = permission;
+    const checked = permissions.includes(key);
+    const inputId = `${idPrefix}-leaf-${key}`;
+    const isManageAction = ['.manage', '.invite', '.message'].some((suffix) => key.endsWith(suffix));
+
+    return (
+      <label
+        className={`employee-table__tree-row employee-table__tree-row--leaf ${checked ? 'is-checked' : ''}`}
+        key={key}
+        htmlFor={inputId}
+        title={key}
+      >
+        <div className="employee-table__tree-checkbox-wrap">
+          <input
+            type="checkbox"
+            id={inputId}
+            checked={checked}
+            disabled={disabled}
+            onChange={(event) => togglePermission(key, event.target.checked)}
+            className="employee-table__tree-checkbox"
+          />
+        </div>
+        <div className="employee-table__tree-leaf-label-wrap">
+          <span className="employee-table__tree-leaf-title" id={`${inputId}-title`}>{label || t(labelKey)}</span>
+          {isManageAction ? <span className="employee-table__tree-leaf-type-badge">{t('rolePermissions.write')}</span> : null}
+        </div>
+      </label>
+    );
+  };
 
   return (
     <div className="employee-table__permission-tree-container">
       {/* Summary status bar */}
       <div className="employee-table__tree-status-bar">
         <span className="employee-table__tree-badge-total">
-          <Shield size={13} />
           {t('rolePermissions.selectedSummary', { selected: totalSelectedCount, total: totalCount }) ||
             `Đã chọn ${totalSelectedCount}/${totalCount} quyền`}
         </span>
+        {liveScope ? <span className="employee-table__tree-live-scope">{t('rolePermissions.live')} · {liveScope}</span> : null}
         {disabled ? (
           <span className="employee-table__tree-disabled-hint">
             (Vai trò hệ thống - không thể sửa quyền)
@@ -132,12 +207,12 @@ export const RolePermissionTree = ({
       {/* Tree Node Hierarchy (Branch Lines without folder icons) */}
       <div className="employee-table__tree-scroll-area">
         <div className="employee-table__tree-root">
-          {PERMISSION_GROUPS.map((group) => {
+          {groups.map((group) => {
               const isGroupExpanded = expandedGroups.has(group.key);
               const groupAllKeys = group.items.flatMap((item) =>
                 item.permissions.map((p) => p.key),
               );
-              const groupSelectedKeys = groupAllKeys.filter((k) => permissions.includes(k));
+              const groupSelectedKeys = groupAllKeys.filter(includesPermission);
               const isGroupAllChecked =
                 groupSelectedKeys.length === groupAllKeys.length && groupAllKeys.length > 0;
               const isGroupIndeterminate =
@@ -145,7 +220,7 @@ export const RolePermissionTree = ({
 
               return (
                 <div
-                  className={`employee-table__tree-group-node employee-table__tree-group-node--${group.key} ${isGroupExpanded ? 'is-expanded' : 'is-collapsed'}`}
+                  className={`employee-table__tree-group-node ${isGroupExpanded ? 'is-expanded' : 'is-collapsed'}`}
                   key={group.key}
                 >
                   {/* Group Row (Level 1) */}
@@ -155,13 +230,14 @@ export const RolePermissionTree = ({
                       className="employee-table__tree-chevron-btn"
                       onClick={() => toggleGroupExpand(group.key)}
                       aria-label={isGroupExpanded ? 'Thu gọn nhóm' : 'Mở rộng nhóm'}
+                      aria-expanded={isGroupExpanded}
                     >
                       {isGroupExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                     </button>
 
                     <label className="employee-table__tree-checkbox-wrap">
                       <TreeCheckbox
-                        id={`tree-group-${group.key}`}
+                        id={`${idPrefix}-group-${group.key}`}
                         checked={isGroupAllChecked}
                         indeterminate={isGroupIndeterminate}
                         disabled={disabled}
@@ -178,7 +254,6 @@ export const RolePermissionTree = ({
                         if (e.key === 'Enter' || e.key === ' ') toggleGroupExpand(group.key);
                       }}
                     >
-                      <span className={`employee-table__tree-group-pill employee-table__tree-group-pill--${group.key}`} />
                       <strong className="employee-table__tree-title">{t(group.labelKey)}</strong>
                     </div>
 
@@ -196,7 +271,7 @@ export const RolePermissionTree = ({
                         const pageCompositeKey = `${group.key}:${item.key}`;
                         const isPageExpanded = expandedPages.has(pageCompositeKey);
                         const pageAllKeys = item.permissions.map((p) => p.key);
-                        const pageSelectedKeys = pageAllKeys.filter((k) => permissions.includes(k));
+                        const pageSelectedKeys = pageAllKeys.filter(includesPermission);
                         const isPageAllChecked =
                           pageSelectedKeys.length === pageAllKeys.length && pageAllKeys.length > 0;
                         const isPageIndeterminate =
@@ -215,6 +290,7 @@ export const RolePermissionTree = ({
                                 className="employee-table__tree-chevron-btn"
                                 onClick={() => togglePageExpand(pageCompositeKey)}
                                 aria-label={isPageExpanded ? 'Thu gọn trang' : 'Mở rộng trang'}
+                                aria-expanded={isPageExpanded}
                               >
                                 {isPageExpanded ? (
                                   <ChevronDown size={14} />
@@ -225,7 +301,7 @@ export const RolePermissionTree = ({
 
                               <label className="employee-table__tree-checkbox-wrap">
                                 <TreeCheckbox
-                                  id={`tree-page-${pageCompositeKey}`}
+                                  id={`${idPrefix}-page-${pageCompositeKey}`}
                                   checked={isPageAllChecked}
                                   indeterminate={isPageIndeterminate}
                                   disabled={disabled}
@@ -258,50 +334,21 @@ export const RolePermissionTree = ({
                             {/* Page Children (Leaf Permissions / Level 3) */}
                             {isPageExpanded ? (
                               <div className="employee-table__tree-children employee-table__tree-children--page">
-                                {item.permissions.map((perm) => {
-                                  const isChecked = permissions.includes(perm.key);
-                                  const isManageAction =
-                                    perm.key.endsWith('.manage') ||
-                                    perm.key.endsWith('.invite') ||
-                                    perm.key.endsWith('.message');
-
-                                  return (
-                                    <label
-                                      className={`employee-table__tree-row employee-table__tree-row--leaf ${isChecked ? 'is-checked' : ''}`}
-                                      key={perm.key}
-                                      htmlFor={`tree-leaf-${perm.key}`}
-                                    >
-                                      <div className="employee-table__tree-checkbox-wrap">
-                                        <input
-                                          type="checkbox"
-                                          id={`tree-leaf-${perm.key}`}
-                                          checked={isChecked}
-                                          disabled={disabled}
-                                          onChange={(e) =>
-                                            onTogglePermission?.(perm.key, e.target.checked)
-                                          }
-                                          className="employee-table__tree-checkbox"
-                                        />
+                                {item.key === 'live' ? (
+                                  <>
+                                    {item.permissions.filter(({ key }) => key === LIVE_VIEW_PERMISSION).map(renderPermission)}
+                                    {markets.length || liveMarketsError ? (
+                                      <div
+                                        className="employee-table__tree-children employee-table__tree-children--page"
+                                        role="group"
+                                        aria-labelledby={`${idPrefix}-leaf-${LIVE_VIEW_PERMISSION}-title`}
+                                      >
+                                        {markets.map(renderPermission)}
+                                        {liveMarketsError ? <p role="alert">{t('rolePermissions.liveMarketsLoadError')}</p> : null}
                                       </div>
-
-                                      <div className="employee-table__tree-leaf-label-wrap">
-                                        <span className={`employee-table__tree-leaf-type-dot ${isManageAction ? 'is-action' : 'is-view'}`} />
-                                        <span className="employee-table__tree-leaf-title">
-                                          {t(perm.labelKey)}
-                                        </span>
-                                        <span
-                                          className={`employee-table__tree-leaf-type-badge ${isManageAction ? 'is-action' : 'is-view'}`}
-                                        >
-                                          {isManageAction ? 'Ghi' : 'Đọc'}
-                                        </span>
-                                      </div>
-
-                                      <code className="employee-table__tree-leaf-key">
-                                        {perm.key}
-                                      </code>
-                                    </label>
-                                  );
-                                })}
+                                    ) : null}
+                                  </>
+                                ) : item.permissions.map(renderPermission)}
                               </div>
                             ) : null}
                           </div>

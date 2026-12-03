@@ -1,9 +1,24 @@
+const LIVE_VIEW_PERMISSION = 'shop.live.view';
+const LIVE_MARKET_PERMISSION_PREFIX = `${LIVE_VIEW_PERMISSION}.region.`;
+const LIVE_MARKET_PATTERN = /^(?:[A-Z]{2}|unknown)$/;
+
+const normalizeLiveMarket = (region) => {
+  const code = String(region || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : 'unknown';
+};
+
+const liveMarketFromPermission = (permission) => {
+  if (typeof permission !== 'string' || !permission.startsWith(LIVE_MARKET_PERMISSION_PREFIX)) return null;
+  const market = permission.slice(LIVE_MARKET_PERMISSION_PREFIX.length);
+  return LIVE_MARKET_PATTERN.test(market) ? market : null;
+};
+
 const PERMISSION_GROUPS = [
   {
     key: 'shop',
     permissions: [
       'shop.analytics.view',
-      'shop.live.view',
+      LIVE_VIEW_PERMISSION,
       'shop.videos.library.view',
       'shop.videos.performance.view',
       'shop.affiliate.open.view',
@@ -64,7 +79,14 @@ const expandLegacyPermissions = (value) => {
 
 const normalizePermissions = (value) => {
   if (!Array.isArray(value)) return [];
-  return [...new Set(expandLegacyPermissions(value).filter((permission) => PERMISSIONS.includes(permission)))];
+  return [...new Set(expandLegacyPermissions(value)
+    .filter((permission) => PERMISSIONS.includes(permission) || liveMarketFromPermission(permission)))];
+};
+
+const getLiveMarketScope = (session) => {
+  const permissions = expandLegacyPermissions(session?.permissions);
+  if (session?.role === 'admin' || permissions.includes(LIVE_VIEW_PERMISSION)) return null;
+  return [...new Set(permissions.map(liveMarketFromPermission).filter(Boolean))];
 };
 
 module.exports = {
@@ -75,4 +97,7 @@ module.exports = {
   LEGACY_PERMISSION_MAP,
   expandLegacyPermissions,
   normalizePermissions,
+  LIVE_VIEW_PERMISSION,
+  normalizeLiveMarket,
+  getLiveMarketScope,
 };

@@ -1,3 +1,4 @@
+import { LIVE_ACCESS_PERMISSION } from '../lib/permissions.js';
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useSession } from '../lib/useSession';
@@ -5,7 +6,7 @@ import { hasPermission } from '../lib/session';
 
 const authorizedLandingPages = [
   ['shop.analytics.view', '/shop/analytics'],
-  ['shop.live.view', '/shop/live'],
+  [LIVE_ACCESS_PERMISSION, '/shop/live'],
   [['shop.videos.library.view', 'shop.videos.performance.view'], '/shop/videos'],
   [['shop.affiliate.open.view', 'shop.affiliate.discovery.view', 'shop.affiliate.performance.view', 'shop.affiliate.creators.view'], '/shop/affiliate'],
   ['shop.orders.view', '/shop/orders'],

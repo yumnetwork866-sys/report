@@ -1,6 +1,8 @@
 const express = require('express');
 const tiktokAdsService = require('../services/tiktokAdsService');
 const { requireAdmin, requirePermission, requireAnyPermission } = require('../lib/session');
+const { getLiveMarketScope } = require('../lib/permissions');
+const { requireLiveView, canViewLiveShop, listLiveShopIds, denyLiveAccess } = require('../middleware/liveAccess');
 
 const router = express.Router();
 
@@ -94,12 +96,16 @@ router.post('/authorizations/:id/sync', requireAdmin, requirePermission('admin.s
 const wantsLiveSessionSync = (req) => req.query.sync === 'true' || req.body?.sync === true;
 const requireLiveSessionSyncPermission = (req, res, next) => {
   if (!wantsLiveSessionSync(req)) return next();
+  if (getLiveMarketScope(req.session) !== null) return denyLiveAccess(res);
   return requirePermission('shop.analytics.view')(req, res, next);
 };
 
 const handleLiveSessions = async (req, res) => {
   try {
     const shopId = req.body?.shop_id || req.query.shop_id || null;
+    const markets = getLiveMarketScope(req.session);
+    if (markets !== null && shopId !== null && !await canViewLiveShop(req.session, shopId)) return denyLiveAccess(res);
+    const shopIds = markets !== null && shopId === null ? await listLiveShopIds(markets) : null;
     const sync = wantsLiveSessionSync(req);
     let sessionIds = req.body?.session_ids || req.query.session_ids;
     if (sessionIds && !Array.isArray(sessionIds)) {
@@ -109,7 +115,7 @@ const handleLiveSessions = async (req, res) => {
       ? req.body.sessions
       : (typeof req.query.sessions === 'string' ? JSON.parse(req.query.sessions) : []);
 
-    const rows = await tiktokAdsService.getLiveSessionAds(shopId, { sync, sessionIds, sessions });
+    const rows = await tiktokAdsService.getLiveSessionAds(shopId, { sync, sessionIds, sessions, shopIds });
     res.json(rows);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -117,7 +123,7 @@ const handleLiveSessions = async (req, res) => {
 };
 
 router.route('/live-sessions')
-  .all(requireAdmin, requirePermission('shop.live.view'), requireLiveSessionSyncPermission)
+  .all(requireAdmin, requireLiveView, requireLiveSessionSyncPermission)
   .get(handleLiveSessions)
   .post(handleLiveSessions);
 

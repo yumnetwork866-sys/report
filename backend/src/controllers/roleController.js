@@ -1,5 +1,5 @@
-const { Role, User } = require('../models');
-const { ALL_PERMISSIONS, normalizePermissions } = require('../lib/permissions');
+const { Role, User, TikTokShop } = require('../models');
+const { ALL_PERMISSIONS, normalizePermissions, normalizeLiveMarket } = require('../lib/permissions');
 
 const ROLE_KEY_PATTERN = /^[a-z][a-z0-9_-]{1,63}$/;
 
@@ -18,6 +18,15 @@ const getRoles = async (req, res) => {
     res.json(await Promise.all(roles.map(serializeRole)));
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+};
+
+const getLiveMarkets = async (_req, res, next) => {
+  try {
+    const shops = await TikTokShop.findAll({ attributes: ['region'], group: ['region'], raw: true });
+    res.json([...new Set(shops.map((shop) => normalizeLiveMarket(shop.region)))]);
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -78,4 +87,4 @@ const deleteRole = async (req, res) => {
   }
 };
 
-module.exports = { getRoles, createRole, updateRole, deleteRole };
+module.exports = { getRoles, getLiveMarkets, createRole, updateRole, deleteRole };

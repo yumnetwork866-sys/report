@@ -13,7 +13,10 @@ import {
 } from '../../../lib/shopSelection.js';
 import { REQUIRED_SCOPE, scopesOf } from '../shopAnalyticsUtils.js';
 
-const useShopInventory = ({ allowAll = false, loadChannels = fetchChannels, onError, t }) => {
+const useShopInventory = ({
+  allowAll = false, loadChannels = fetchChannels, loadShops = fetchTikTokShops,
+  includeConnections = true, inventoryKey, onError, t,
+}) => {
   const [shops, setShops] = useState([]);
   const [connections, setConnections] = useState([]);
   const [channels, setChannels] = useState([]);
@@ -30,8 +33,8 @@ const useShopInventory = ({ allowAll = false, loadChannels = fetchChannels, onEr
     onError('');
     try {
       const [loadedShops, loadedConnections, loadedChannels] = await Promise.all([
-        fetchTikTokShops(signal),
-        fetchTikTokShopConnections(signal),
+        loadShops(signal),
+        includeConnections ? fetchTikTokShopConnections(signal) : [],
         loadChannels(signal),
       ]);
       setShops(Array.isArray(loadedShops) ? loadedShops : []);
@@ -42,13 +45,13 @@ const useShopInventory = ({ allowAll = false, loadChannels = fetchChannels, onEr
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [loadChannels, onError, t]);
+  }, [includeConnections, loadChannels, loadShops, onError, t]);
 
   useEffect(() => {
     const controller = new AbortController();
     loadInventory(controller.signal);
     return () => controller.abort();
-  }, [loadInventory]);
+  }, [inventoryKey, loadInventory]);
 
   useEffect(() => {
     if (!shops.length) return;

@@ -332,7 +332,8 @@ const createTikTokAdsService = ({ db = sequelize, fetchImpl = fetch, getExchange
       };
     },
 
-    async getLiveSessionAds(shopId = null, { sync = false, sessionIds = [], sessions = [] } = {}) {
+    async getLiveSessionAds(shopId = null, { sync = false, sessionIds = [], sessions = [], shopIds = null } = {}) {
+      if (shopIds && !shopIds.length) return [];
       if (sync) {
         try {
           await this.syncLiveSessionAds({ shopId, sessionIds, sessions });
@@ -344,8 +345,8 @@ const createTikTokAdsService = ({ db = sequelize, fetchImpl = fetch, getExchange
       return select(`
         SELECT shop_id, session_id, ads_cost, currency, source, advertiser_id, updated_at
         FROM live_session_ads
-        WHERE (:shopId::int IS NULL OR shop_id = :shopId)
-      `, { shopId: shopId ? Number(shopId) : null });
+        WHERE ${shopIds ? 'shop_id IN (:shopIds)' : '(:shopId::int IS NULL OR shop_id = :shopId)'}
+      `, shopIds ? { shopIds } : { shopId: shopId ? Number(shopId) : null });
     },
 
     async syncLiveSessionAds({ shopId = null, sessionIds = [], sessions = [], force = false } = {}) {
