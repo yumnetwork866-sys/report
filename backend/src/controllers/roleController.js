@@ -71,6 +71,23 @@ const updateRole = async (req, res) => {
   }
 };
 
+const patchRole = async (req, res) => {
+  try {
+    const role = await Role.findByPk(req.params.key);
+    if (!role) return res.status(404).json({ message: 'Không tìm thấy role' });
+    if (role.is_system) return res.status(400).json({ message: 'Không thể sửa vai trò hệ thống' });
+
+    const { label, permissions } = req.body;
+    const changes = { updated_at: new Date() };
+    if (label !== undefined) changes.label = label;
+    if (permissions !== undefined) changes.permissions = normalizePermissions(permissions);
+    await role.update(changes);
+    res.json(await serializeRole(role));
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
 const deleteRole = async (req, res) => {
   try {
     const role = await Role.findByPk(req.params.key);
@@ -87,4 +104,4 @@ const deleteRole = async (req, res) => {
   }
 };
 
-module.exports = { getRoles, getLiveMarkets, createRole, updateRole, deleteRole };
+module.exports = { getRoles, getLiveMarkets, createRole, updateRole, patchRole, deleteRole };

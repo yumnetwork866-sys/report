@@ -79,8 +79,6 @@ export const RolePermissionTree = ({
     items: group.items.map((item) => item.key === 'live' ? { ...item, permissions: [...item.permissions, ...markets] } : item),
   } : group);
   const fullLiveAccess = permissions.includes(LIVE_VIEW_PERMISSION);
-  const selectedMarkets = markets.filter(({ key }) => permissions.includes(key)).map(({ label }) => label);
-  const liveScope = fullLiveAccess ? t('rolePermissions.allMarkets') : selectedMarkets.join(', ');
   const includesPermission = (key) => permissions.includes(key) || (fullLiveAccess && Boolean(liveMarketFromPermission(key)));
   const togglePermission = (key, checked) => {
     if (checked && key === LIVE_VIEW_PERMISSION) {
@@ -196,7 +194,6 @@ export const RolePermissionTree = ({
           {t('rolePermissions.selectedSummary', { selected: totalSelectedCount, total: totalCount }) ||
             `Đã chọn ${totalSelectedCount}/${totalCount} quyền`}
         </span>
-        {liveScope ? <span className="employee-table__tree-live-scope">{t('rolePermissions.live')} · {liveScope}</span> : null}
         {disabled ? (
           <span className="employee-table__tree-disabled-hint">
             (Vai trò hệ thống - không thể sửa quyền)

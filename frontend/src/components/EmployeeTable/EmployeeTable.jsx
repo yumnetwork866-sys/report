@@ -22,7 +22,7 @@ import Pagination from '../Pagination';
 import { hasPermission } from '../../lib/session';
 import { useSession } from '../../lib/useSession';
 import { EmployeeOverlays } from './components/EmployeeOverlays';
-import { RoleEditor, RoleForm } from './components/RoleEditor';
+import { RoleEditor, RoleForm, RoleRenameEditor } from './components/RoleEditor';
 import { useEmployeeManagement } from './hooks/useEmployeeManagement';
 import '../../styles/pages/admin.css';
 
@@ -154,6 +154,7 @@ const EmployeeTable = ({ heroSubtitle }) => {
     bulkChangeRole,
     closeEditor,
     closeRoleCreate,
+    closeRoleRename,
     closeTeamEditor,
     confirm,
     confirmBulkDelete,
@@ -179,6 +180,7 @@ const EmployeeTable = ({ heroSubtitle }) => {
     handleDeleteRole,
     handleDeleteTeam,
     handleRoleSubmit,
+    handleRoleRename,
     handleSubmit,
     handleTeamSubmit,
     handleToggleActive,
@@ -190,12 +192,14 @@ const EmployeeTable = ({ heroSubtitle }) => {
     openCreateModal,
     openEditModal,
     openRoleCreate,
+    openRoleRename,
     openTeamCreate,
     pageRows,
     pageSize,
     queryInput,
     removeAttributionRow,
-    resetRoleForm,
+    renameRoleError,
+    renameRoleForm,
     roleError,
     roleFilter,
     roleForm,
@@ -212,6 +216,7 @@ const EmployeeTable = ({ heroSubtitle }) => {
     setCurrentPage,
     setPageSize,
     setQueryInput,
+    setRenameRoleForm,
     setRoleFilter,
     setRoleForm,
     setSelectedIds,
@@ -843,59 +848,87 @@ const EmployeeTable = ({ heroSubtitle }) => {
             <section className="employee-table__role-list-panel">
               {roles.length ? (
                 <div className="employee-table__role-list">
-                  {roles.map((role) => (
-                    <div className={`employee-table__role-item${editingRoleKey === role.key ? ' is-active' : ''}`} key={role.key}>
-                      <button
-                        type="button"
-                        className="employee-table__role-edit"
-                        onClick={() => editRole(role)}
-                        disabled={role.is_system || roleSaving}
-                        aria-pressed={editingRoleKey === role.key}
-                        aria-label={role.is_system ? t('users.systemRoleNotEditable') : `Sửa vai trò ${role.label}`}
-                        title={role.is_system ? t('users.systemRoleNotEditable') : undefined}
-                      >
-                        <strong className="employee-table__role-name">{role.label}</strong>
-                        <span className="employee-table__role-user-count">{t('users.userCount', { count: role.user_count || 0 })}</span>
-                      </button>
-                      {role.is_system ? (
-                        <span className="employee-table__role-lock" title={t('users.systemRoleLocked')} aria-label={t('users.systemRoleLocked')}>
-                          <Lock size={14} aria-hidden="true" />
-                        </span>
-                      ) : isAdmin ? (
-                        <>
-                          <button
-                            className="employee-table__role-actions-trigger"
-                            type="button"
-                            popoverTarget={`role-actions-${role.key}`}
-                            disabled={roleSaving}
-                            aria-label={t('users.roleActions', { name: role.label })}
-                            onClick={(event) => {
-                              const anchor = event.currentTarget.getBoundingClientRect();
-                              const menu = document.getElementById(`role-actions-${role.key}`);
-                              const top = anchor.bottom + 56 > window.innerHeight ? anchor.top - 48 : anchor.bottom + 4;
-                              menu.style.setProperty('--role-menu-top', `${top}px`);
-                              menu.style.setProperty('--role-menu-right', `${window.innerWidth - anchor.right}px`);
-                            }}
-                          >
-                            <Ellipsis size={17} aria-hidden="true" />
-                          </button>
-                          <div className="employee-table__role-actions-menu" id={`role-actions-${role.key}`} popover="auto">
-                            {role.user_count > 0 ? (
-                              <span>{t('users.roleInUse', { count: role.user_count })}</span>
-                            ) : (
+                  {roles.map((role) => {
+                    const rowClass = `employee-table__role-item${editingRoleKey === role.key ? ' is-active' : ''}`;
+                    if (renameRoleForm?.key === role.key) {
+                      return (
+                        <RoleRenameEditor
+                          key={role.key}
+                          className={rowClass}
+                          form={renameRoleForm}
+                          setForm={setRenameRoleForm}
+                          error={renameRoleError}
+                          saving={roleSaving}
+                          onClose={closeRoleRename}
+                          onSubmit={handleRoleRename}
+                          t={t}
+                        />
+                      );
+                    }
+
+                    return (
+                      <div className={rowClass} key={role.key}>
+                        <button
+                          type="button"
+                          className="employee-table__role-edit"
+                          onClick={() => editRole(role)}
+                          disabled={role.is_system || roleSaving}
+                          aria-pressed={editingRoleKey === role.key}
+                          aria-label={role.is_system ? t('users.systemRoleNotEditable') : `Sửa vai trò ${role.label}`}
+                          title={role.is_system ? t('users.systemRoleNotEditable') : undefined}
+                        >
+                          <strong className="employee-table__role-name">{role.label}</strong>
+                          <span className="employee-table__role-user-count">{t('users.userCount', { count: role.user_count || 0 })}</span>
+                        </button>
+                        {role.is_system ? (
+                          <span className="employee-table__role-lock" title={t('users.systemRoleLocked')} aria-label={t('users.systemRoleLocked')}>
+                            <Lock size={14} aria-hidden="true" />
+                          </span>
+                        ) : (
+                          <>
+                            <button
+                              className="employee-table__role-actions-trigger"
+                              type="button"
+                              id={`role-actions-button-${role.key}`}
+                              popoverTarget={`role-actions-${role.key}`}
+                              disabled={roleSaving}
+                              aria-label={t('users.roleActions', { name: role.label })}
+                              onClick={(event) => {
+                                const anchor = event.currentTarget.getBoundingClientRect();
+                                const menu = document.getElementById(`role-actions-${role.key}`);
+                                const openAbove = anchor.bottom + 104 > window.innerHeight && anchor.top > 104;
+                                menu.style.setProperty('--role-menu-top', openAbove ? 'auto' : `${anchor.bottom + 4}px`);
+                                menu.style.setProperty('--role-menu-bottom', openAbove ? `${window.innerHeight - anchor.top + 4}px` : 'auto');
+                                menu.style.setProperty('--role-menu-right', `${window.innerWidth - anchor.right}px`);
+                              }}
+                            >
+                              <Ellipsis size={17} aria-hidden="true" />
+                            </button>
+                            <div className="employee-table__role-actions-menu" id={`role-actions-${role.key}`} popover="auto">
                               <button type="button" onClick={(event) => {
                                 event.currentTarget.closest('[popover]').hidePopover();
-                                handleDeleteRole(role);
+                                openRoleRename(role);
                               }}>
-                                <Trash2 size={14} aria-hidden="true" />
-                                {t('users.delete')}
+                                <Pencil size={14} aria-hidden="true" />
+                                {t('users.renameRole')}
                               </button>
-                            )}
-                          </div>
-                        </>
-                      ) : null}
-                    </div>
-                  ))}
+                              {isAdmin && role.user_count > 0 ? (
+                                <span>{t('users.roleInUse', { count: role.user_count })}</span>
+                              ) : isAdmin ? (
+                                <button className="employee-table__role-actions-delete" type="button" onClick={(event) => {
+                                  event.currentTarget.closest('[popover]').hidePopover();
+                                  handleDeleteRole(role);
+                                }}>
+                                  <Trash2 size={14} aria-hidden="true" />
+                                  {t('users.delete')}
+                                </button>
+                              ) : null}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : <div className="empty-state empty-state--compact">Chưa có vai trò nào.</div>}
             </section>
@@ -906,7 +939,6 @@ const EmployeeTable = ({ heroSubtitle }) => {
                 setForm={setRoleForm}
                 saving={roleSaving}
                 hasChanges={roleHasChanges}
-                onClose={resetRoleForm}
                 onSubmit={handleRoleSubmit}
                 onTogglePermission={toggleRolePermission}
                 t={t}

@@ -16,7 +16,6 @@ import {
   updateUser,
 } from '../../../lib/api';
 import { useI18n } from '../../../lib/language';
-import { ALL_PERMISSIONS } from '../../../lib/permissions';
 import { isAdminSession } from '../../../lib/session';
 import { useSession } from '../../../lib/useSession';
 import {
@@ -47,11 +46,13 @@ export const useEmployeeManagement = () => {
   const [teamError, setTeamError] = useState('');
   const [roleForm, setRoleForm] = useState(emptyRoleForm);
   const [createRoleForm, setCreateRoleForm] = useState(emptyRoleForm);
+  const [renameRoleForm, setRenameRoleForm] = useState(null);
   const [editingRoleKey, setEditingRoleKey] = useState(null);
   const [isRoleCreateOpen, setIsRoleCreateOpen] = useState(false);
   const [roleSaving, setRoleSaving] = useState(false);
   const [roleError, setRoleError] = useState('');
   const [createRoleError, setCreateRoleError] = useState('');
+  const [renameRoleError, setRenameRoleError] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [roleFilter, setRoleFilter] = useState('all');
   const [teamFilter, setTeamFilter] = useState('all');
@@ -94,8 +95,7 @@ export const useEmployeeManagement = () => {
   const savedRole = roles.find((role) => role.key === editingRoleKey);
   const savedRolePermissions = savedRole?.permissions || [];
   const roleHasChanges = Boolean(savedRole && (
-    savedRole.label !== roleForm.label.trim()
-    || savedRolePermissions.length !== roleForm.permissions.length
+    savedRolePermissions.length !== roleForm.permissions.length
     || roleForm.permissions.some((permission) => !savedRolePermissions.includes(permission))
   ));
   
@@ -385,6 +385,15 @@ export const useEmployeeManagement = () => {
     if (roleSaving) return;
     setIsRoleCreateOpen(false);
   };
+
+  const openRoleRename = (role) => {
+    setRenameRoleError('');
+    setRenameRoleForm({ key: role.key, label: role.label, originalLabel: role.label });
+  };
+
+  const closeRoleRename = () => {
+    if (!roleSaving) setRenameRoleForm(null);
+  };
   
   const closeTeamEditor = () => {
     if (teamSaveStatusTimer.current) window.clearTimeout(teamSaveStatusTimer.current);
@@ -463,9 +472,6 @@ export const useEmployeeManagement = () => {
     if (editingRoleKey === role.key) return;
     setEditingRoleKey(role.key);
     setRoleForm({
-      key: role.key,
-      label: role.label,
-      description: role.description || '',
       permissions: role.permissions || [],
       isSystem: Boolean(role.is_system),
     });
@@ -503,31 +509,41 @@ export const useEmployeeManagement = () => {
     try {
       setRoleSaving(true);
       setDraftError('');
-      const payload = {
-        label: draft.label.trim(),
-        description: draft.description.trim(),
-        permissions: draft.isSystem || (!creating && editingRoleKey === 'admin')
-          ? [...ALL_PERMISSIONS]
-          : [...draft.permissions],
-      };
-      if (creating) await createRole({ ...payload, key: draft.key.trim().toLowerCase() });
-      else await updateRole(editingRoleKey, payload);
-      const updatedRoles = await fetchRoles();
-      setRoles(updatedRoles);
-      if (creating) setIsRoleCreateOpen(false);
-      else {
-        const updatedRole = updatedRoles.find((role) => role.key === editingRoleKey);
-        setRoleForm((current) => ({
-          ...current,
-          label: updatedRole?.label ?? payload.label,
-          permissions: updatedRole?.permissions ?? payload.permissions,
-        }));
+      if (creating) {
+        await createRole({
+          key: draft.key.trim().toLowerCase(), label: draft.label.trim(),
+          description: draft.description.trim(), permissions: draft.permissions,
+        });
+        setRoles(await fetchRoles());
+        setIsRoleCreateOpen(false);
+      } else {
+        const updatedRole = await updateRole(editingRoleKey, { permissions: draft.permissions });
+        setRoles((current) => current.map((role) => role.key === updatedRole.key ? updatedRole : role));
+        setRoleForm((current) => ({ ...current, permissions: updatedRole.permissions }));
       }
       showToast(t('users.roleSavedToast'));
     } catch (err) {
       const message = err.message || t('users.roleSaveError');
       setDraftError(message);
       showToast(message, 'error');
+    } finally {
+      setRoleSaving(false);
+    }
+  };
+
+  const handleRoleRename = async (event) => {
+    event.preventDefault();
+    const label = renameRoleForm?.label.trim();
+    if (roleSaving || !label || label === renameRoleForm.originalLabel) return;
+    setRoleSaving(true);
+    setRenameRoleError('');
+    try {
+      const updatedRole = await updateRole(renameRoleForm.key, { label });
+      setRoles((current) => current.map((role) => role.key === updatedRole.key ? updatedRole : role));
+      setRenameRoleForm(null);
+      showToast(t('users.roleSavedToast'));
+    } catch (err) {
+      setRenameRoleError(err.message || t('users.roleSaveError'));
     } finally {
       setRoleSaving(false);
     }
@@ -829,6 +845,7 @@ export const useEmployeeManagement = () => {
     closeBookingsDrawer,
     closeEditor,
     closeRoleCreate,
+    closeRoleRename,
     closeTeamEditor,
     confirm,
     confirmBulkDelete,
@@ -857,6 +874,7 @@ export const useEmployeeManagement = () => {
     handleDeleteTeam,
     handleReassignAllBookings,
     handleRoleSubmit,
+    handleRoleRename,
     handleSubmit,
     handleTeamSubmit,
     handleToggleActive,
@@ -871,12 +889,14 @@ export const useEmployeeManagement = () => {
     openCreateModal,
     openEditModal,
     openRoleCreate,
+    openRoleRename,
     openTeamCreate,
     pageRows,
     pageSize,
     queryInput,
     removeAttributionRow,
-    resetRoleForm,
+    renameRoleError,
+    renameRoleForm,
     roleError,
     roleFilter,
     roleForm,
@@ -893,6 +913,7 @@ export const useEmployeeManagement = () => {
     setCurrentPage,
     setPageSize,
     setQueryInput,
+    setRenameRoleForm,
     setRoleFilter,
     setRoleForm,
     setSelectedIds,

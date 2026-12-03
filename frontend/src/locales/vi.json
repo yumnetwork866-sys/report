@@ -201,7 +201,6 @@
     "users": "Quản lý người dùng"
   },
   "rolePermissions": {
-    "allMarkets": "Tất cả thị trường",
     "write": "Ghi",
     "liveAllMarkets": "Xem tất cả thị trường",
     "liveMarketsLoadError": "Không tải được danh sách thị trường LIVE.",
@@ -433,6 +432,7 @@
     "reassignConfirm": "Chuyển giao toàn bộ {{count}} booking sang nhân sự đã chọn?",
     "addRole": "Tạo vai trò",
     "roleActions": "Thao tác cho vai trò {{name}}",
+    "renameRole": "Sửa tên vai trò",
     "roleUnsaved": "Có thay đổi chưa lưu",
     "selectRoleToEdit": "Chọn vai trò để chỉnh sửa",
     "noRolePermissions": "Chưa cấp quyền",

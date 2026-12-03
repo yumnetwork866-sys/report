@@ -3098,9 +3098,45 @@
   cursor: not-allowed;
 }
 
+.employee-table__role-rename-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px;
+}
+
+.employee-table__role-rename-form > input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.employee-table__role-rename-form > input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.employee-table__role-rename-save {
+  color: var(--color-primary);
+}
+
+.employee-table__role-rename-error {
+  grid-column: 1 / -1;
+  color: var(--color-danger);
+  font-size: 0.75rem;
+}
+
 .employee-table__role-actions-menu {
   position: fixed;
-  inset: var(--role-menu-top) max(8px, var(--role-menu-right)) auto auto;
+  inset: var(--role-menu-top) max(8px, var(--role-menu-right)) var(--role-menu-bottom, auto) auto;
   max-width: calc(100vw - 16px);
   margin: 0;
   padding: 4px;
@@ -3125,11 +3161,19 @@
 }
 
 .employee-table__role-actions-menu > button {
-  color: var(--color-danger);
+  color: var(--color-text);
   cursor: pointer;
 }
 
 .employee-table__role-actions-menu > button:hover {
+  background: var(--color-surface-subtle);
+}
+
+.employee-table__role-actions-menu > .employee-table__role-actions-delete {
+  color: var(--color-danger);
+}
+
+.employee-table__role-actions-menu > .employee-table__role-actions-delete:hover {
   background: var(--color-danger-soft);
 }
 
@@ -3208,10 +3252,6 @@
   color: #1e40af;
   font-weight: 600;
   font-size: 0.74rem;
-}
-
-.employee-table__tree-live-scope {
-  color: var(--color-muted);
 }
 
 .employee-table__tree-disabled-hint {

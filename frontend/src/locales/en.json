@@ -201,7 +201,6 @@
     "users": "Manage users"
   },
   "rolePermissions": {
-    "allMarkets": "All markets",
     "write": "Write",
     "liveAllMarkets": "View all markets",
     "liveMarketsLoadError": "Could not load LIVE markets.",
@@ -438,6 +437,7 @@
     "reassignConfirm": "Reassign all {{count}} bookings to the selected staff?",
     "addRole": "Create role",
     "roleActions": "Actions for {{name}}",
+    "renameRole": "Rename role",
     "roleUnsaved": "Unsaved changes",
     "selectRoleToEdit": "Select a role to edit",
     "noRolePermissions": "No permissions assigned",

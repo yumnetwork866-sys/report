@@ -1061,7 +1061,7 @@ export function deleteContentTeam(teamId) {
 }
 
 export function updateRole(roleKey, payload) {
-  return apiRequest(`/roles/${encodeURIComponent(roleKey)}`, { method: 'PUT', body: payload });
+  return apiRequest(`/roles/${encodeURIComponent(roleKey)}`, { method: 'PATCH', body: payload });
 }
 
 export function deleteRole(roleKey) {

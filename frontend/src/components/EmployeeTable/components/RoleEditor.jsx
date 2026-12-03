@@ -1,30 +1,39 @@
 import React, { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { Check, LoaderCircle, X } from 'lucide-react';
 import { createRoleKey } from '../utils/employeeUtils';
 import { RolePermissionTree } from './RolePermissionTree';
 
-export function RoleForm({
-  creating = false, nameRef, form, setForm, saving, hasChanges = false, onClose, onSubmit, onTogglePermission, t,
-}) {
-  const nameId = creating ? 'role-create-label' : 'role-label';
+function RoleNameInput({ id, value, saving, onChange, t }) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{t('users.roleName')}</label>
+      <input
+        id={id}
+        value={value}
+        required
+        maxLength={100}
+        readOnly={saving}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={t('users.rolePlaceholder')}
+      />
+    </div>
+  );
+}
 
+export function RoleForm({
+  creating = false, form, setForm, saving, hasChanges = false, onClose, onSubmit, onTogglePermission, t,
+}) {
   return (
     <form className="employee-table__role-form" onSubmit={onSubmit}>
-      <div className="field">
-        <label htmlFor={nameId}>{t('users.roleName')}</label>
-        <input
-          ref={nameRef}
-          id={nameId}
+      {creating ? (
+        <RoleNameInput
+          id="role-create-label"
           value={form.label}
-          required
-          readOnly={saving}
-          onChange={(event) => {
-            const label = event.target.value;
-            setForm((current) => ({ ...current, label, key: creating ? createRoleKey(label) : current.key }));
-          }}
-          placeholder={t('users.rolePlaceholder')}
+          saving={saving}
+          onChange={(label) => setForm((current) => ({ ...current, label, key: createRoleKey(label) }))}
+          t={t}
         />
-      </div>
+      ) : null}
       <div className="field">
         <RolePermissionTree
           permissions={form.permissions}
@@ -37,9 +46,11 @@ export function RoleForm({
       </div>
       <div className="actions">
         {!creating && hasChanges ? <span className="employee-table__role-unsaved">{t('users.roleUnsaved')}</span> : null}
-        <button className="button button--ghost" type="button" onClick={onClose} disabled={saving}>
-          {t(creating ? 'common.cancel' : 'users.cancelEdit')}
-        </button>
+        {creating ? (
+          <button className="button button--ghost" type="button" onClick={onClose} disabled={saving}>
+            {t('common.cancel')}
+          </button>
+        ) : null}
         <button className="button" type="submit" disabled={saving || (!creating && !hasChanges)}>
           {t(saving ? 'users.saving' : creating ? 'users.createRole' : 'users.save')}
         </button>
@@ -48,15 +59,14 @@ export function RoleForm({
   );
 }
 
-export function RoleEditor({ error, onClose, saving, t, ...formProps }) {
+function RoleDialog({ title, error, onClose, saving, t, children }) {
   const dialogRef = useRef(null);
-  const nameRef = useRef(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     const opener = document.activeElement;
     dialog.showModal();
-    nameRef.current.focus();
+    dialog.querySelector('input')?.focus();
     return () => {
       dialog.close();
       opener?.focus();
@@ -74,13 +84,75 @@ export function RoleEditor({ error, onClose, saving, t, ...formProps }) {
       }}
     >
       <div className="employee-table__modal-header employee-table__modal-header--roles">
-        <h2 id="role-editor-title">{t('users.addRole')}</h2>
+        <h2 id="role-editor-title">{title}</h2>
         <button className="employee-table__modal-close" type="button" onClick={onClose} disabled={saving} aria-label={t('common.close')}>
           <X size={18} aria-hidden="true" />
         </button>
       </div>
       {error ? <div className="employee-table__inline-error empty-state empty-state--compact" role="alert">{error}</div> : null}
-      <RoleForm {...formProps} creating nameRef={nameRef} onClose={onClose} saving={saving} t={t} />
+      {children}
     </dialog>
+  );
+}
+
+export function RoleEditor({ error, onClose, saving, t, ...formProps }) {
+  return (
+    <RoleDialog title={t('users.addRole')} error={error} onClose={onClose} saving={saving} t={t}>
+      <RoleForm {...formProps} creating onClose={onClose} saving={saving} t={t} />
+    </RoleDialog>
+  );
+}
+
+export function RoleRenameEditor({ className, form, setForm, error, onClose, onSubmit, saving, t }) {
+  const inputRef = useRef(null);
+  const label = form.label.trim();
+
+  useEffect(() => {
+    inputRef.current.focus();
+    inputRef.current.select();
+    return () => {
+      document.getElementById(`role-actions-button-${form.key}`)?.focus();
+    };
+  }, [form.key]);
+
+  return (
+    <div className={className}>
+      <form
+        className="employee-table__role-rename-form"
+        onSubmit={onSubmit}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          onClose();
+        }}
+      >
+        <input
+          ref={inputRef}
+          value={form.label}
+          onChange={(event) => {
+            const name = event.target.value;
+            setForm((current) => ({ ...current, label: name }));
+          }}
+          aria-label={t('users.roleName')}
+          aria-describedby={error ? 'role-rename-error' : undefined}
+          aria-invalid={error ? true : undefined}
+          maxLength={100}
+          readOnly={saving}
+          required
+        />
+        <button
+          className="employee-table__role-actions-trigger employee-table__role-rename-save"
+          type="submit"
+          disabled={saving || !label || label === form.originalLabel}
+          aria-label={t(saving ? 'users.saving' : 'users.save')}
+        >
+          {saving ? <LoaderCircle size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
+        </button>
+        <button className="employee-table__role-actions-trigger" type="button" onClick={onClose} disabled={saving} aria-label={t('common.cancel')}>
+          <X size={16} aria-hidden="true" />
+        </button>
+        {error ? <span id="role-rename-error" className="employee-table__role-rename-error" role="alert">{error}</span> : null}
+      </form>
+    </div>
   );
 }
